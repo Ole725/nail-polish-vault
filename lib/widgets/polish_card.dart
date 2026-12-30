@@ -230,14 +230,24 @@ class PolishCard extends StatelessWidget {
                 const SizedBox(height: 12),
                 SizedBox(
                   width: double.infinity,
-                  child: FilledButton.tonalIcon(
+                  child: FilledButton.icon(
                     onPressed: onMoveToCollection,
-                    icon: const Icon(Icons.shopping_bag_outlined, size: 18),
-                    label: const Text('Gekauft → in Sammlung verschieben'),
+                    icon: const Icon(
+                      Icons.shopping_bag_outlined,
+                      size: 18,
+                      color: Colors.white,
+                    ),
+                    label: const Text(
+                      'Gekauft → in Sammlung verschieben',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                     style: FilledButton.styleFrom(
-                      backgroundColor: colors.primaryContainer,
-                      foregroundColor: colors.onPrimaryContainer,
-                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      backgroundColor: colors.primary,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 11),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
                       ),

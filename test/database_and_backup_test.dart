@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nail_polish_vault/data/database_helper.dart';
 import 'package:nail_polish_vault/models/nail_polish.dart';
 import 'package:nail_polish_vault/models/polish_tray.dart';
+import 'package:nail_polish_vault/models/saved_link.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -174,5 +175,35 @@ void main() {
     expect(moved.trayId, trayId);
     expect(moved.trayRow, 1);
     expect(moved.trayCol, 2);
+  });
+
+  test('seeds starter links and supports CRUD for saved_links', () async {
+    final initial = await dbHelper.getAllSavedLinks();
+    expect(initial.length, greaterThanOrEqualTo(10));
+
+    final customId = await dbHelper.insertSavedLink(
+      SavedLink(
+        title: 'Mein Lieblingsshop',
+        url: 'https://example.com/nagellack',
+        category: LinkCategory.shop,
+        description: 'Tolle Auswahl',
+        createdAt: DateTime.now(),
+      ),
+    );
+
+    final afterInsert = await dbHelper.getAllSavedLinks();
+    final inserted = afterInsert.firstWhere((l) => l.id == customId);
+    expect(inserted.title, 'Mein Lieblingsshop');
+
+    await dbHelper.updateSavedLink(inserted.copyWith(title: 'Shop Update'));
+    final afterUpdate = await dbHelper.getAllSavedLinks();
+    expect(
+      afterUpdate.firstWhere((l) => l.id == customId).title,
+      'Shop Update',
+    );
+
+    await dbHelper.deleteSavedLink(customId);
+    final afterDelete = await dbHelper.getAllSavedLinks();
+    expect(afterDelete.any((l) => l.id == customId), isFalse);
   });
 }

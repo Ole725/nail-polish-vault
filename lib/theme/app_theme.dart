@@ -3,31 +3,31 @@ import 'package:material_ui/material_ui.dart';
 enum AppAccentTheme {
   crimson(
     label: 'Bordeaux',
-    primary: Color(0xFFD63252),
+    primary: Color(0xFF8C142B),
     onPrimary: Color(0xFFFFFFFF),
-    container: Color(0xFF380D17),
-    onContainer: Color(0xFFFFC9D3),
+    container: Color(0xFF420A16),
+    onContainer: Color(0xFFFFFFFF),
   ),
   emerald(
     label: 'Smaragd',
-    primary: Color(0xFF1FA67A),
-    onPrimary: Color(0xFF000000),
-    container: Color(0xFF0B2E22),
-    onContainer: Color(0xFFB5F2DA),
+    primary: Color(0xFF116B4F),
+    onPrimary: Color(0xFFFFFFFF),
+    container: Color(0xFF0A2E22),
+    onContainer: Color(0xFFFFFFFF),
   ),
   royalPurple(
     label: 'Königs-Lila',
-    primary: Color(0xFF9E5CF6),
+    primary: Color(0xFF5E248F),
     onPrimary: Color(0xFFFFFFFF),
-    container: Color(0xFF281340),
-    onContainer: Color(0xFFE7D4FF),
+    container: Color(0xFF281040),
+    onContainer: Color(0xFFFFFFFF),
   ),
   gold(
-    label: 'Champagner',
-    primary: Color(0xFFD9B24C),
-    onPrimary: Color(0xFF000000),
-    container: Color(0xFF30260A),
-    onContainer: Color(0xFFFAEBBD),
+    label: 'Gold',
+    primary: Color(0xFF96721A),
+    onPrimary: Color(0xFFFFFFFF),
+    container: Color(0xFF2E2208),
+    onContainer: Color(0xFFFFFFFF),
   );
 
   const AppAccentTheme({
@@ -59,22 +59,22 @@ class AppTheme {
   static const Color elevatedDark = Color(0xFF222222);
   static const Color borderDark = Color(0xFF2A2A2A);
 
-  // Jewel-tone palette accents used across stats & highlights
-  static const Color jewelCrimson = Color(0xFFD63252);
-  static const Color jewelEmerald = Color(0xFF1FA67A);
-  static const Color jewelPurple = Color(0xFF9E5CF6);
-  static const Color jewelGold = Color(0xFFD9B24C);
-  static const Color jewelSapphire = Color(0xFF3B82F6);
+  // Rich jewel-tone palette used for multi-color accents & stats
+  static const Color jewelCrimson = Color(0xFFB31B38);
+  static const Color jewelEmerald = Color(0xFF178F6A);
+  static const Color jewelPurple = Color(0xFF7D3AC1);
+  static const Color jewelGold = Color(0xFFC99B2E);
+  static const Color jewelSapphire = Color(0xFF2563EB);
 
-  // Default fallback accent constants (deep crimson, no pink)
-  static const Color accent = jewelCrimson;
-  static const Color accentMuted = Color(0xFF380D17);
+  // Default fallback accent constants (deep dark Bordeaux, zero pink)
+  static const Color accent = Color(0xFF8C142B);
+  static const Color accentMuted = Color(0xFF420A16);
 
   static const Color textPrimary = Color(0xFFF5F5F5);
   static const Color textSecondary = Color(0xFF9E9E9E);
-  static const Color danger = Color(0xFFEF5350);
-  static const Color warning = Color(0xFFFFB74D);
-  static const Color success = Color(0xFF4CAF50);
+  static const Color danger = Color(0xFFCF3A3A);
+  static const Color warning = Color(0xFFE6A23C);
+  static const Color success = Color(0xFF3FA36C);
 
   static ThemeData oledDark([
     AppAccentTheme accentTheme = AppAccentTheme.crimson,
@@ -90,13 +90,13 @@ class AppTheme {
       primaryContainer: primaryContainer,
       onPrimaryContainer: onPrimaryContainer,
       secondary: jewelEmerald,
-      onSecondary: pitchBlack,
-      secondaryContainer: const Color(0xFF0B2E22),
-      onSecondaryContainer: const Color(0xFFB5F2DA),
+      onSecondary: Colors.white,
+      secondaryContainer: const Color(0xFF0A2E22),
+      onSecondaryContainer: Colors.white,
       tertiary: jewelPurple,
       onTertiary: Colors.white,
-      tertiaryContainer: const Color(0xFF281340),
-      onTertiaryContainer: const Color(0xFFE7D4FF),
+      tertiaryContainer: const Color(0xFF281040),
+      onTertiaryContainer: Colors.white,
       surface: pitchBlack,
       onSurface: textPrimary,
       surfaceContainerLowest: pitchBlack,
@@ -108,7 +108,7 @@ class AppTheme {
       outline: borderDark,
       outlineVariant: const Color(0xFF1F1F1F),
       error: danger,
-      onError: pitchBlack,
+      onError: Colors.white,
     );
 
     return ThemeData(
@@ -157,37 +157,61 @@ class AppTheme {
           borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
       ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: primary,
+          foregroundColor: Colors.white,
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: textPrimary,
+          side: const BorderSide(color: borderDark),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: textPrimary,
+        ),
+      ),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: surfaceDark,
         surfaceTintColor: Colors.transparent,
-        indicatorColor: primaryContainer,
+        indicatorColor: primary,
         elevation: 0,
         height: 70,
         iconTheme: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
-            return IconThemeData(color: primary, size: 24);
+            return const IconThemeData(color: Colors.white, size: 23);
           }
-          return const IconThemeData(color: textSecondary, size: 23);
+          return const IconThemeData(color: textSecondary, size: 22);
         }),
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
-            return TextStyle(
-              color: primary,
-              fontSize: 12,
+            return const TextStyle(
+              color: Colors.white,
+              fontSize: 11.5,
               fontWeight: FontWeight.w600,
             );
           }
           return const TextStyle(
             color: textSecondary,
-            fontSize: 12,
+            fontSize: 11.5,
             fontWeight: FontWeight.w500,
           );
         }),
       ),
       floatingActionButtonTheme: FloatingActionButtonThemeData(
         backgroundColor: primary,
-        foregroundColor: onPrimary,
+        foregroundColor: Colors.white,
         elevation: 2,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(
+            color: Colors.white.withValues(alpha: 0.14),
+            width: 1,
+          ),
+        ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
@@ -213,12 +237,30 @@ class AppTheme {
       ),
       chipTheme: ChipThemeData(
         backgroundColor: cardDark,
-        selectedColor: primaryContainer,
+        selectedColor: primary,
+        checkmarkColor: Colors.white,
         side: const BorderSide(color: borderDark),
         labelStyle: const TextStyle(color: textPrimary, fontSize: 13),
-        secondaryLabelStyle: TextStyle(color: onPrimaryContainer, fontSize: 13),
+        secondaryLabelStyle: const TextStyle(
+          color: Colors.white,
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+        ),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
+        ),
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          backgroundColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) return primary;
+            return cardDark;
+          }),
+          foregroundColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) return Colors.white;
+            return textSecondary;
+          }),
+          side: const WidgetStatePropertyAll(BorderSide(color: borderDark)),
         ),
       ),
       dividerTheme: const DividerThemeData(

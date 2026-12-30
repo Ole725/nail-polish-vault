@@ -6,6 +6,7 @@ import '../theme/app_theme.dart';
 import '../widgets/color_swatch_dot.dart';
 import '../widgets/polish_card.dart';
 import 'barcode_scanner_screen.dart';
+import 'collection_wrapped_screen.dart';
 import 'polish_detail_screen.dart';
 import 'polish_form_screen.dart';
 
@@ -381,6 +382,22 @@ class _CollectionScreenState extends State<CollectionScreen> {
               ],
             ),
             actions: [
+              IconButton(
+                tooltip: 'Sammlungs-Rückblick & Teilen',
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => CollectionWrappedScreen(
+                        controller: widget.controller,
+                      ),
+                    ),
+                  );
+                },
+                icon: const Icon(
+                  Icons.auto_awesome_rounded,
+                  color: AppTheme.jewelGold,
+                ),
+              ),
               IconButton(
                 tooltip: 'Barcode scannen & suchen',
                 onPressed: _quickBarcodeLookup,

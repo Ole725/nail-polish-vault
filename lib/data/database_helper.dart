@@ -3,6 +3,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../models/nail_polish.dart';
 import '../models/polish_tray.dart';
+import '../models/saved_link.dart';
 
 class DuplicateCheckResult {
   const DuplicateCheckResult({
@@ -28,7 +29,7 @@ class DatabaseHelper {
   DatabaseHelper({this.customDbPath});
 
   static const String databaseFileName = 'nail_polish_vault.db';
-  static const int _databaseVersion = 2;
+  static const int _databaseVersion = 3;
 
   final String? customDbPath;
   Database? _database;
@@ -64,6 +65,30 @@ class DatabaseHelper {
           value TEXT NOT NULL
         )
       ''');
+    }
+    if (oldVersion < 3) {
+      await _createSavedLinksTable(db);
+    }
+  }
+
+  Future<void> _createSavedLinksTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS saved_links (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        title TEXT NOT NULL,
+        url TEXT NOT NULL,
+        category TEXT NOT NULL DEFAULT 'shop',
+        description TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+      )
+    ''');
+
+    final existing = await db.rawQuery('SELECT COUNT(*) AS cnt FROM saved_links');
+    final count = (existing.first['cnt'] as int?) ?? 0;
+    if (count == 0) {
+      for (final link in SavedLink.defaultStarterLinks()) {
+        await db.insert('saved_links', link.toMap());
+      }
     }
   }
 
@@ -132,6 +157,40 @@ class DatabaseHelper {
         value TEXT NOT NULL
       )
     ''');
+
+    await _createSavedLinksTable(db);
+  }
+
+  // --- SAVED LINKS & KNOWLEDGE ---
+
+  Future<List<SavedLink>> getAllSavedLinks() async {
+    final db = await database;
+    final rows = await db.query(
+      'saved_links',
+      orderBy:
+          "CASE category WHEN 'shop' THEN 0 WHEN 'indie' THEN 1 WHEN 'knowledge' THEN 2 ELSE 3 END ASC, title COLLATE NOCASE ASC, id ASC",
+    );
+    return rows.map(SavedLink.fromMap).toList();
+  }
+
+  Future<int> insertSavedLink(SavedLink link) async {
+    final db = await database;
+    return db.insert('saved_links', link.toMap());
+  }
+
+  Future<void> updateSavedLink(SavedLink link) async {
+    final db = await database;
+    await db.update(
+      'saved_links',
+      link.toMap(),
+      where: 'id = ?',
+      whereArgs: [link.id],
+    );
+  }
+
+  Future<void> deleteSavedLink(int linkId) async {
+    final db = await database;
+    await db.delete('saved_links', where: 'id = ?', whereArgs: [linkId]);
   }
 
   Future<String?> getSetting(String key) async {

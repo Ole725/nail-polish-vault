@@ -561,13 +561,11 @@ class _PolishFormScreenState extends State<PolishFormScreen> {
                   ),
                 ),
                 const SizedBox(width: 10),
-                FilledButton.tonalIcon(
+                FilledButton.icon(
                   onPressed: _scanBarcode,
                   style: FilledButton.styleFrom(
-                    backgroundColor:
-                        Theme.of(context).colorScheme.primaryContainer,
-                    foregroundColor:
-                        Theme.of(context).colorScheme.onPrimaryContainer,
+                    backgroundColor: Theme.of(context).colorScheme.primary,
+                    foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 14,
                       vertical: 15,

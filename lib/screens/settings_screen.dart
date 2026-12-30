@@ -4,6 +4,7 @@ import '../data/vault_controller.dart';
 import '../services/backup_service.dart';
 import '../services/photo_storage_service.dart';
 import '../theme/app_theme.dart';
+import 'collection_wrapped_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
@@ -179,6 +180,47 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ],
                   ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Card(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  side: BorderSide(
+                    color: AppTheme.jewelGold.withValues(alpha: 0.45),
+                  ),
+                ),
+                child: ListTile(
+                  leading: Container(
+                    padding: const EdgeInsets.all(9),
+                    decoration: BoxDecoration(
+                      color: AppTheme.jewelGold.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(
+                      Icons.auto_awesome_rounded,
+                      color: AppTheme.jewelGold,
+                      size: 22,
+                    ),
+                  ),
+                  title: const Text(
+                    'Sammlungs-Rückblick ansehen & teilen',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: const Text(
+                    'Deine Top-Marken, Farb-DNA, Favoriten & teilbare Karten',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => CollectionWrappedScreen(
+                          controller: widget.controller,
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ),
               const SizedBox(height: 22),

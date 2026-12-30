@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../models/nail_polish.dart';
 import '../models/polish_tray.dart';
+import '../models/saved_link.dart';
 import '../services/photo_storage_service.dart';
 import '../theme/app_theme.dart';
 import 'database_helper.dart';
@@ -20,6 +21,7 @@ class VaultController extends ChangeNotifier {
 
   List<NailPolish> _polishes = const [];
   List<PolishTray> _trays = const [];
+  List<SavedLink> _savedLinks = const [];
   String _photosDirPath = '';
   bool _isLoading = true;
   AppAccentTheme _accentTheme = AppAccentTheme.crimson;
@@ -32,6 +34,7 @@ class VaultController extends ChangeNotifier {
 
   List<NailPolish> get allPolishes => _polishes;
   List<PolishTray> get trays => _trays;
+  List<SavedLink> get savedLinks => _savedLinks;
 
   List<NailPolish> get collectionPolishes =>
       _polishes.where((p) => !p.isWishlist).toList();
@@ -116,11 +119,27 @@ class VaultController extends ChangeNotifier {
       _db.getAllPolishes(),
       _db.getAllTrays(),
       _db.getSetting('accent_theme'),
+      _db.getAllSavedLinks(),
     ]);
     _polishes = results[0] as List<NailPolish>;
     _trays = results[1] as List<PolishTray>;
     _accentTheme = AppAccentTheme.fromKey(results[2] as String?);
+    _savedLinks = results[3] as List<SavedLink>;
     notifyListeners();
+  }
+
+  Future<void> saveLink(SavedLink link) async {
+    if (link.id == null) {
+      await _db.insertSavedLink(link);
+    } else {
+      await _db.updateSavedLink(link);
+    }
+    await reloadAll();
+  }
+
+  Future<void> deleteLink(int linkId) async {
+    await _db.deleteSavedLink(linkId);
+    await reloadAll();
   }
 
   Future<void> setAccentTheme(AppAccentTheme theme) async {
