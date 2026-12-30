@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../models/nail_polish.dart';
 import '../models/polish_tray.dart';
 import '../services/photo_storage_service.dart';
+import '../theme/app_theme.dart';
 import 'database_helper.dart';
 
 class VaultController extends ChangeNotifier {
@@ -21,11 +22,13 @@ class VaultController extends ChangeNotifier {
   List<PolishTray> _trays = const [];
   String _photosDirPath = '';
   bool _isLoading = true;
+  AppAccentTheme _accentTheme = AppAccentTheme.crimson;
 
   DatabaseHelper get db => _db;
   PhotoStorageService get photoStorage => _photoStorage;
   bool get isLoading => _isLoading;
   String get photosDirPath => _photosDirPath;
+  AppAccentTheme get accentTheme => _accentTheme;
 
   List<NailPolish> get allPolishes => _polishes;
   List<PolishTray> get trays => _trays;
@@ -112,10 +115,19 @@ class VaultController extends ChangeNotifier {
     final results = await Future.wait([
       _db.getAllPolishes(),
       _db.getAllTrays(),
+      _db.getSetting('accent_theme'),
     ]);
     _polishes = results[0] as List<NailPolish>;
     _trays = results[1] as List<PolishTray>;
+    _accentTheme = AppAccentTheme.fromKey(results[2] as String?);
     notifyListeners();
+  }
+
+  Future<void> setAccentTheme(AppAccentTheme theme) async {
+    if (_accentTheme == theme) return;
+    _accentTheme = theme;
+    notifyListeners();
+    await _db.setSetting('accent_theme', theme.name);
   }
 
   Future<int> savePolish(NailPolish polish, {NailPolish? previous}) async {

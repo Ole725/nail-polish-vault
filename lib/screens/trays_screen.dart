@@ -144,9 +144,9 @@ class _TraysScreenState extends State<TraysScreen> {
                         ),
                         Text(
                           '${tray.name} · Reihe ${row + 1}, Fach ${col + 1}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
-                            color: AppTheme.accent,
+                            color: Theme.of(context).colorScheme.primary,
                           ),
                         ),
                       ],
@@ -490,14 +490,16 @@ class _TraysScreenState extends State<TraysScreen> {
                           children: [
                             Container(
                               padding: const EdgeInsets.all(16),
-                              decoration: const BoxDecoration(
-                                color: AppTheme.accentMuted,
+                              decoration: BoxDecoration(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .primaryContainer,
                                 shape: BoxShape.circle,
                               ),
-                              child: const Icon(
+                              child: Icon(
                                 Icons.grid_view_rounded,
                                 size: 38,
-                                color: AppTheme.accent,
+                                color: Theme.of(context).colorScheme.primary,
                               ),
                             ),
                             const SizedBox(height: 18),
@@ -596,10 +598,10 @@ class _TraysScreenState extends State<TraysScreen> {
                             ),
                             child: Text(
                               '${widget.controller.occupiedCountForTray(activeTray.id!)} / 15 belegt',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
-                                color: AppTheme.accent,
+                                color: Theme.of(context).colorScheme.primary,
                               ),
                             ),
                           ),
@@ -693,9 +695,9 @@ class _TraysScreenState extends State<TraysScreen> {
                           const SizedBox(width: 8),
                           Text(
                             '(${unassigned.length})',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
-                              color: AppTheme.accent,
+                              color: Theme.of(context).colorScheme.primary,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
@@ -793,11 +795,12 @@ class _TraySlotCell extends StatelessWidget {
     final slotLabel = 'R${row + 1}·F${col + 1}';
 
     Widget buildSlotBox({required bool isHovering}) {
+      final colors = Theme.of(context).colorScheme;
       return AspectRatio(
         aspectRatio: 0.78,
         child: Material(
           color: isHovering
-              ? AppTheme.accentMuted
+              ? colors.primaryContainer
               : occupant != null
               ? AppTheme.cardDark
               : AppTheme.pitchBlack,
@@ -812,11 +815,11 @@ class _TraySlotCell extends StatelessWidget {
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(
                   color: isHovering
-                      ? AppTheme.accent
+                      ? colors.primary
                       : occupant != null
-                      ? occupant!.color.withValues(alpha: 0.55)
+                      ? occupant!.color.withValues(alpha: 0.65)
                       : const Color(0xFF232323),
-                  width: isHovering ? 2 : 1.1,
+                  width: isHovering ? 2 : 1.2,
                 ),
               ),
               child: Column(
@@ -853,7 +856,7 @@ class _TraySlotCell extends StatelessWidget {
                       Icons.add_rounded,
                       size: 18,
                       color: isHovering
-                          ? AppTheme.accent
+                          ? colors.primary
                           : AppTheme.borderDark,
                     ),
                     const SizedBox(height: 4),
@@ -897,7 +900,10 @@ class _TraySlotCell extends StatelessWidget {
               decoration: BoxDecoration(
                 color: AppTheme.elevatedDark,
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppTheme.accent, width: 1.5),
+                border: Border.all(
+                  color: Theme.of(context).colorScheme.primary,
+                  width: 1.5,
+                ),
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withValues(alpha: 0.7),

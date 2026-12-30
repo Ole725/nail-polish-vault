@@ -231,7 +231,8 @@ class _TraySlotPickerSheetState extends State<TraySlotPickerSheet> {
                             border: Border.all(
                               color: occupant != null
                                   ? AppTheme.borderDark
-                                  : AppTheme.accent.withValues(alpha: 0.5),
+                                  : Theme.of(context).colorScheme.primary
+                                        .withValues(alpha: 0.55),
                             ),
                           ),
                           child: Column(
@@ -251,7 +252,8 @@ class _TraySlotPickerSheetState extends State<TraySlotPickerSheet> {
                                 Icon(
                                   Icons.add_rounded,
                                   size: 20,
-                                  color: AppTheme.accent.withValues(alpha: 0.8),
+                                  color: Theme.of(context).colorScheme.primary
+                                      .withValues(alpha: 0.85),
                                 ),
                               const SizedBox(height: 4),
                               Text(

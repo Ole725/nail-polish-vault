@@ -33,9 +33,17 @@ class PolishCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final photoFile = _primaryImageFile();
     final isDried = polish.condition == PolishCondition.driedOut;
+    final colors = Theme.of(context).colorScheme;
 
     return Card(
       clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: polish.color.withValues(alpha: 0.32),
+          width: 1,
+        ),
+      ),
       child: InkWell(
         onTap: onTap,
         child: Padding(
@@ -167,10 +175,10 @@ class PolishCard extends StatelessWidget {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(
+                            Icon(
                               Icons.grid_view_rounded,
                               size: 13,
-                              color: AppTheme.accent,
+                              color: colors.primary,
                             ),
                             const SizedBox(width: 5),
                             Text(
@@ -204,7 +212,7 @@ class PolishCard extends StatelessWidget {
                       Icon(
                         Icons.link_rounded,
                         size: 14,
-                        color: AppTheme.accent.withValues(alpha: 0.9),
+                        color: colors.primary.withValues(alpha: 0.9),
                       ),
                       const SizedBox(width: 3),
                       Text(
@@ -227,8 +235,8 @@ class PolishCard extends StatelessWidget {
                     icon: const Icon(Icons.shopping_bag_outlined, size: 18),
                     label: const Text('Gekauft → in Sammlung verschieben'),
                     style: FilledButton.styleFrom(
-                      backgroundColor: AppTheme.accentMuted,
-                      foregroundColor: AppTheme.accent,
+                      backgroundColor: colors.primaryContainer,
+                      foregroundColor: colors.onPrimaryContainer,
                       padding: const EdgeInsets.symmetric(vertical: 10),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),

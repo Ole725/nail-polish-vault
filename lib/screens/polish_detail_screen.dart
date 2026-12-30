@@ -304,9 +304,9 @@ class PolishDetailScreen extends StatelessWidget {
                 // --- Tray Location Card ---
                 Card(
                   child: ListTile(
-                    leading: const Icon(
+                    leading: Icon(
                       Icons.grid_view_rounded,
-                      color: AppTheme.accent,
+                      color: Theme.of(context).colorScheme.primary,
                     ),
                     title: Text(
                       polish.hasTraySlot && tray != null
@@ -427,9 +427,9 @@ class PolishDetailScreen extends StatelessWidget {
                   (link) => Card(
                     margin: const EdgeInsets.only(bottom: 8),
                     child: ListTile(
-                      leading: const Icon(
+                      leading: Icon(
                         Icons.open_in_new_rounded,
-                        color: AppTheme.accent,
+                        color: Theme.of(context).colorScheme.primary,
                         size: 20,
                       ),
                       title: Text(

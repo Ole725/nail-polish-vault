@@ -105,6 +105,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+
     return ListenableBuilder(
       listenable: widget.controller,
       builder: (context, _) {
@@ -114,6 +116,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         final placedCount = widget.controller.collectionPolishes
             .where((p) => p.hasTraySlot)
             .length;
+        final currentAccent = widget.controller.accentTheme;
 
         return Scaffold(
           appBar: AppBar(
@@ -122,7 +125,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           body: ListView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 36),
             children: [
-              // Stats Card
+              // Stats Card with rich jewel-tone icons
               const Text(
                 'DEINE SAMMLUNG IN ZAHLEN',
                 style: TextStyle(
@@ -144,12 +147,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             label: 'Sammlung',
                             value: '$ownedCount',
                             icon: Icons.palette_outlined,
+                            iconColor: AppTheme.jewelCrimson,
                           ),
                           const SizedBox(width: 10),
                           _StatBox(
                             label: 'Wunschliste',
                             value: '$wishlistCount',
                             icon: Icons.favorite_border_rounded,
+                            iconColor: AppTheme.jewelPurple,
                           ),
                         ],
                       ),
@@ -160,6 +165,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             label: 'Trays (3×5)',
                             value: '$trayCount ($placedCount Fächer)',
                             icon: Icons.grid_view_rounded,
+                            iconColor: AppTheme.jewelEmerald,
                           ),
                           const SizedBox(width: 10),
                           _StatBox(
@@ -167,10 +173,100 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             value:
                                 '${_photoStats.fileCount} (${_photoStats.formattedSize})',
                             icon: Icons.photo_outlined,
+                            iconColor: AppTheme.jewelGold,
                           ),
                         ],
                       ),
                     ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 22),
+
+              // Accent Theme Picker
+              const Text(
+                'AKZENTFARBE (OLED DARK MODE)',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 1.0,
+                  color: AppTheme.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Row(
+                    children: AppAccentTheme.values.map((option) {
+                      final selected = option == currentAccent;
+                      return Expanded(
+                        child: GestureDetector(
+                          onTap: () => widget.controller.setAccentTheme(option),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 160),
+                            margin: const EdgeInsets.symmetric(horizontal: 4),
+                            padding: const EdgeInsets.symmetric(
+                              vertical: 10,
+                              horizontal: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: selected
+                                  ? option.container
+                                  : AppTheme.cardDark,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: selected
+                                    ? option.primary
+                                    : AppTheme.borderDark,
+                                width: selected ? 1.8 : 1,
+                              ),
+                            ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 26,
+                                  height: 26,
+                                  decoration: BoxDecoration(
+                                    color: option.primary,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: Colors.white.withValues(
+                                        alpha: selected ? 0.85 : 0.2,
+                                      ),
+                                      width: selected ? 2 : 1,
+                                    ),
+                                  ),
+                                  child: selected
+                                      ? Icon(
+                                          Icons.check_rounded,
+                                          size: 15,
+                                          color: option.onPrimary,
+                                        )
+                                      : null,
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  option.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: selected
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                    color: selected
+                                        ? option.onContainer
+                                        : AppTheme.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    }).toList(),
                   ),
                 ),
               ),
@@ -213,12 +309,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ),
                         ),
                         icon: _isBusy
-                            ? const SizedBox(
+                            ? SizedBox(
                                 width: 18,
                                 height: 18,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2,
-                                  color: Colors.black,
+                                  color: colors.onPrimary,
                                 ),
                               )
                             : const Icon(Icons.archive_outlined),
@@ -257,39 +353,39 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
               const SizedBox(height: 8),
-              const Card(
+              Card(
                 child: Column(
                   children: [
                     ListTile(
-                      leading: Icon(
+                      leading: const Icon(
                         Icons.offline_pin_outlined,
-                        color: AppTheme.accent,
+                        color: AppTheme.jewelEmerald,
                       ),
-                      title: Text('100 % Lokal & Kostenlos'),
-                      subtitle: Text(
+                      title: const Text('100 % Lokal & Kostenlos'),
+                      subtitle: const Text(
                         'Keine Cloud, kein Konto, keine laufenden Kosten. Alle Daten '
                         'und Fotos bleiben ausschließlich auf deinem Smartphone.',
                         style: TextStyle(fontSize: 12),
                       ),
                     ),
-                    Divider(),
+                    const Divider(),
                     ListTile(
                       leading: Icon(
                         Icons.qr_code_scanner_rounded,
-                        color: AppTheme.accent,
+                        color: colors.primary,
                       ),
-                      title: Text('Barcode-Scanner & Open Beauty Facts'),
-                      subtitle: Text(
+                      title: const Text('Barcode-Scanner & Open Beauty Facts'),
+                      subtitle: const Text(
                         'Scanner & Duplikat-Check arbeiten offline. Optional wird bei '
                         'Internetverbindung die offene Open Beauty Facts API abgefragt.',
                         style: TextStyle(fontSize: 12),
                       ),
                     ),
-                    Divider(),
-                    ListTile(
+                    const Divider(),
+                    const ListTile(
                       leading: Icon(
                         Icons.code_rounded,
-                        color: AppTheme.accent,
+                        color: AppTheme.jewelPurple,
                       ),
                       title: Text('Open Source · MIT-Lizenz'),
                       subtitle: Text(
@@ -313,11 +409,13 @@ class _StatBox extends StatelessWidget {
     required this.label,
     required this.value,
     required this.icon,
+    required this.iconColor,
   });
 
   final String label;
   final String value;
   final IconData icon;
+  final Color iconColor;
 
   @override
   Widget build(BuildContext context) {
@@ -332,7 +430,7 @@ class _StatBox extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, size: 18, color: AppTheme.accent),
+            Icon(icon, size: 19, color: iconColor),
             const SizedBox(height: 8),
             Text(
               value,

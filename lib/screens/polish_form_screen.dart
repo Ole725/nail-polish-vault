@@ -266,9 +266,9 @@ class _PolishFormScreenState extends State<PolishFormScreen> {
                           const SizedBox(height: 3),
                           Text(
                             dup.locationSummary,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
-                              color: AppTheme.accent,
+                              color: Theme.of(context).colorScheme.primary,
                             ),
                           ),
                         ],
@@ -564,8 +564,10 @@ class _PolishFormScreenState extends State<PolishFormScreen> {
                 FilledButton.tonalIcon(
                   onPressed: _scanBarcode,
                   style: FilledButton.styleFrom(
-                    backgroundColor: AppTheme.accentMuted,
-                    foregroundColor: AppTheme.accent,
+                    backgroundColor:
+                        Theme.of(context).colorScheme.primaryContainer,
+                    foregroundColor:
+                        Theme.of(context).colorScheme.onPrimaryContainer,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 14,
                       vertical: 15,
@@ -755,9 +757,9 @@ class _PolishFormScreenState extends State<PolishFormScreen> {
                           ],
                         ),
                       ),
-                      const Icon(
+                      Icon(
                         Icons.colorize_rounded,
-                        color: AppTheme.accent,
+                        color: Theme.of(context).colorScheme.primary,
                       ),
                     ],
                   ),
@@ -941,9 +943,9 @@ class _PolishFormScreenState extends State<PolishFormScreen> {
               const SizedBox(height: 8),
               Card(
                 child: ListTile(
-                  leading: const Icon(
+                  leading: Icon(
                     Icons.grid_view_rounded,
-                    color: AppTheme.accent,
+                    color: Theme.of(context).colorScheme.primary,
                   ),
                   title: Text(
                     (_trayId != null && _trayRow != null && _trayCol != null)
@@ -1002,10 +1004,10 @@ class _PolishFormScreenState extends State<PolishFormScreen> {
                   margin: const EdgeInsets.only(bottom: 6),
                   child: ListTile(
                     dense: true,
-                    leading: const Icon(
+                    leading: Icon(
                       Icons.link_rounded,
                       size: 18,
-                      color: AppTheme.accent,
+                      color: Theme.of(context).colorScheme.primary,
                     ),
                     title: Text(
                       entry.value,

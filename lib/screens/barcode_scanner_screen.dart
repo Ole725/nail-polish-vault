@@ -135,7 +135,7 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> {
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(
-                    color: AppTheme.accent,
+                    color: Theme.of(context).colorScheme.primary,
                     width: 2.5,
                   ),
                   color: Colors.black.withValues(alpha: 0.12),

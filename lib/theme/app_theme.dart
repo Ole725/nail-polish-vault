@@ -1,39 +1,112 @@
 import 'package:material_ui/material_ui.dart';
 
+enum AppAccentTheme {
+  crimson(
+    label: 'Bordeaux',
+    primary: Color(0xFFD63252),
+    onPrimary: Color(0xFFFFFFFF),
+    container: Color(0xFF380D17),
+    onContainer: Color(0xFFFFC9D3),
+  ),
+  emerald(
+    label: 'Smaragd',
+    primary: Color(0xFF1FA67A),
+    onPrimary: Color(0xFF000000),
+    container: Color(0xFF0B2E22),
+    onContainer: Color(0xFFB5F2DA),
+  ),
+  royalPurple(
+    label: 'Königs-Lila',
+    primary: Color(0xFF9E5CF6),
+    onPrimary: Color(0xFFFFFFFF),
+    container: Color(0xFF281340),
+    onContainer: Color(0xFFE7D4FF),
+  ),
+  gold(
+    label: 'Champagner',
+    primary: Color(0xFFD9B24C),
+    onPrimary: Color(0xFF000000),
+    container: Color(0xFF30260A),
+    onContainer: Color(0xFFFAEBBD),
+  );
+
+  const AppAccentTheme({
+    required this.label,
+    required this.primary,
+    required this.onPrimary,
+    required this.container,
+    required this.onContainer,
+  });
+
+  final String label;
+  final Color primary;
+  final Color onPrimary;
+  final Color container;
+  final Color onContainer;
+
+  static AppAccentTheme fromKey(String? key) {
+    return AppAccentTheme.values.firstWhere(
+      (e) => e.name == key,
+      orElse: () => AppAccentTheme.crimson,
+    );
+  }
+}
+
 class AppTheme {
   static const Color pitchBlack = Color(0xFF000000);
-  static const Color surfaceDark = Color(0xFF121212);
-  static const Color cardDark = Color(0xFF1A1A1A);
+  static const Color surfaceDark = Color(0xFF111111);
+  static const Color cardDark = Color(0xFF181818);
   static const Color elevatedDark = Color(0xFF222222);
   static const Color borderDark = Color(0xFF2A2A2A);
-  static const Color accent = Color(0xFFE6A4B4);
-  static const Color accentMuted = Color(0xFF3A2028);
+
+  // Jewel-tone palette accents used across stats & highlights
+  static const Color jewelCrimson = Color(0xFFD63252);
+  static const Color jewelEmerald = Color(0xFF1FA67A);
+  static const Color jewelPurple = Color(0xFF9E5CF6);
+  static const Color jewelGold = Color(0xFFD9B24C);
+  static const Color jewelSapphire = Color(0xFF3B82F6);
+
+  // Default fallback accent constants (deep crimson, no pink)
+  static const Color accent = jewelCrimson;
+  static const Color accentMuted = Color(0xFF380D17);
+
   static const Color textPrimary = Color(0xFFF5F5F5);
   static const Color textSecondary = Color(0xFF9E9E9E);
   static const Color danger = Color(0xFFEF5350);
   static const Color warning = Color(0xFFFFB74D);
-  static const Color success = Color(0xFF66BB6A);
+  static const Color success = Color(0xFF4CAF50);
 
-  static ThemeData get oledDark {
-    const colorScheme = ColorScheme.dark(
-      primary: accent,
-      onPrimary: pitchBlack,
-      primaryContainer: accentMuted,
-      onPrimaryContainer: Color(0xFFFFDCE4),
-      secondary: Color(0xFFC5B4E3),
+  static ThemeData oledDark([
+    AppAccentTheme accentTheme = AppAccentTheme.crimson,
+  ]) {
+    final primary = accentTheme.primary;
+    final onPrimary = accentTheme.onPrimary;
+    final primaryContainer = accentTheme.container;
+    final onPrimaryContainer = accentTheme.onContainer;
+
+    final colorScheme = ColorScheme.dark(
+      primary: primary,
+      onPrimary: onPrimary,
+      primaryContainer: primaryContainer,
+      onPrimaryContainer: onPrimaryContainer,
+      secondary: jewelEmerald,
       onSecondary: pitchBlack,
-      secondaryContainer: Color(0xFF2A2336),
-      onSecondaryContainer: Color(0xFFEADDFC),
+      secondaryContainer: const Color(0xFF0B2E22),
+      onSecondaryContainer: const Color(0xFFB5F2DA),
+      tertiary: jewelPurple,
+      onTertiary: Colors.white,
+      tertiaryContainer: const Color(0xFF281340),
+      onTertiaryContainer: const Color(0xFFE7D4FF),
       surface: pitchBlack,
       onSurface: textPrimary,
       surfaceContainerLowest: pitchBlack,
       surfaceContainerLow: surfaceDark,
       surfaceContainer: cardDark,
       surfaceContainerHigh: elevatedDark,
-      surfaceContainerHighest: Color(0xFF2C2C2C),
+      surfaceContainerHighest: const Color(0xFF2C2C2C),
       onSurfaceVariant: textSecondary,
       outline: borderDark,
-      outlineVariant: Color(0xFF1F1F1F),
+      outlineVariant: const Color(0xFF1F1F1F),
       error: danger,
       onError: pitchBlack,
     );
@@ -87,19 +160,19 @@ class AppTheme {
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: surfaceDark,
         surfaceTintColor: Colors.transparent,
-        indicatorColor: accentMuted,
+        indicatorColor: primaryContainer,
         elevation: 0,
         height: 70,
         iconTheme: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
-            return const IconThemeData(color: accent, size: 24);
+            return IconThemeData(color: primary, size: 24);
           }
           return const IconThemeData(color: textSecondary, size: 23);
         }),
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
-            return const TextStyle(
-              color: accent,
+            return TextStyle(
+              color: primary,
               fontSize: 12,
               fontWeight: FontWeight.w600,
             );
@@ -111,9 +184,9 @@ class AppTheme {
           );
         }),
       ),
-      floatingActionButtonTheme: const FloatingActionButtonThemeData(
-        backgroundColor: accent,
-        foregroundColor: pitchBlack,
+      floatingActionButtonTheme: FloatingActionButtonThemeData(
+        backgroundColor: primary,
+        foregroundColor: onPrimary,
         elevation: 2,
       ),
       inputDecorationTheme: InputDecorationTheme(
@@ -135,15 +208,15 @@ class AppTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: accent, width: 1.5),
+          borderSide: BorderSide(color: primary, width: 1.5),
         ),
       ),
       chipTheme: ChipThemeData(
         backgroundColor: cardDark,
-        selectedColor: accentMuted,
+        selectedColor: primaryContainer,
         side: const BorderSide(color: borderDark),
         labelStyle: const TextStyle(color: textPrimary, fontSize: 13),
-        secondaryLabelStyle: const TextStyle(color: accent, fontSize: 13),
+        secondaryLabelStyle: TextStyle(color: onPrimaryContainer, fontSize: 13),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
         ),

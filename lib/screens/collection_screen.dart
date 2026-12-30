@@ -91,11 +91,14 @@ class _CollectionScreenState extends State<CollectionScreen> {
       await showDialog<void>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Row(
+          title: Row(
             children: [
-              Icon(Icons.check_circle_outline, color: AppTheme.accent),
-              SizedBox(width: 8),
-              Expanded(child: Text('Lack gefunden!')),
+              Icon(
+                Icons.check_circle_outline,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+              const SizedBox(width: 8),
+              const Expanded(child: Text('Lack gefunden!')),
             ],
           ),
           content: Row(
@@ -120,9 +123,9 @@ class _CollectionScreenState extends State<CollectionScreen> {
                     const SizedBox(height: 4),
                     Text(
                       match.locationSummary,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 13,
-                        color: AppTheme.accent,
+                        color: Theme.of(context).colorScheme.primary,
                       ),
                     ),
                   ],
@@ -564,14 +567,14 @@ class _EmptyCollectionView extends StatelessWidget {
               children: [
                 Container(
                   padding: const EdgeInsets.all(16),
-                  decoration: const BoxDecoration(
-                    color: AppTheme.accentMuted,
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.primaryContainer,
                     shape: BoxShape.circle,
                   ),
-                  child: const Icon(
+                  child: Icon(
                     Icons.palette_outlined,
                     size: 38,
-                    color: AppTheme.accent,
+                    color: Theme.of(context).colorScheme.primary,
                   ),
                 ),
                 const SizedBox(height: 18),
