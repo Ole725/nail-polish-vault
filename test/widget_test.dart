@@ -1,26 +1,91 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-
+import 'package:nail_polish_vault/data/database_helper.dart';
+import 'package:nail_polish_vault/data/vault_controller.dart';
 import 'package:nail_polish_vault/main.dart';
+import 'package:nail_polish_vault/services/photo_storage_service.dart';
+import 'package:path/path.dart' as p;
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+class _TestPhotoStorageService extends PhotoStorageService {
+  _TestPhotoStorageService(this._dir);
+  final Directory _dir;
+
+  @override
+  Future<Directory> getPhotosDirectory() async => _dir;
+
+  @override
+  Future<PhotoStorageStats> getStorageStats() async =>
+      const PhotoStorageStats(fileCount: 0, totalBytes: 0);
+}
 
 void main() {
-  testWidgets('VaultHomePage renders empty state and FAB', (
+  sqfliteFfiInit();
+  databaseFactory = databaseFactoryFfi;
+
+  testWidgets('App renders OLED dark 4-tab navigation shell', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(const NailPolishVaultApp());
+    late Directory tempDir;
+    late DatabaseHelper db;
+    late VaultController controller;
 
-    expect(find.text('Nail Polish Vault'), findsOneWidget);
-    expect(find.text('Deine Nagellack-Sammlung'), findsOneWidget);
-    expect(find.text('100 % Lokal · Offline'), findsOneWidget);
+    await tester.runAsync(() async {
+      tempDir = await Directory.systemTemp.createTemp('vault_widget_test_');
+      db = DatabaseHelper(
+        customDbPath: p.join(tempDir.path, 'test.db'),
+      );
+      controller = VaultController(
+        databaseHelper: db,
+        photoStorageService: _TestPhotoStorageService(tempDir),
+      );
+      await controller.initialize();
+    });
 
-    await tester.tap(find.byIcon(Icons.add));
+    addTearDown(() async {
+      await tester.runAsync(() async {
+        await db.close();
+        controller.dispose();
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
+    });
+
+    await tester.pumpWidget(NailPolishVaultApp(controller: controller));
     await tester.pump();
 
-    expect(
-      find.text(
-        'Grundgerüst bereit – als Nächstes bauen wir die lokale Sammlung!',
-      ),
-      findsOneWidget,
-    );
+    expect(find.text('Sammlung'), findsAtLeastNWidgets(1));
+    expect(find.text('Trays'), findsOneWidget);
+    expect(find.text('Wunschliste'), findsOneWidget);
+    expect(find.text('Backup'), findsOneWidget);
+
+    await tester.tap(find.text('Trays'));
+    await tester.pumpAndSettle();
+    expect(find.text('Trays (3×5 Raster)'), findsOneWidget);
+
+    // Open and close the tray creation dialog to verify clean controller lifecycle
+    await tester.tap(find.text('Erstes Tray anlegen'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Abbrechen'));
+    await tester.pumpAndSettle();
+
+    // Add a tray via controller and verify 3x5 grid renders all slots cleanly
+    await tester.runAsync(() => controller.addTray(name: 'Tray 1 – Rottöne'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tray 1 – Rottöne'), findsOneWidget);
+    expect(find.text('R1·F1'), findsOneWidget);
+    expect(find.text('R3·F5'), findsOneWidget);
+
+    await tester.tap(find.text('Wunschliste'));
+    await tester.pumpAndSettle();
+    expect(find.text('Deine Wunschliste'), findsOneWidget);
+
+    await tester.tap(find.text('Backup'));
+    await tester.pumpAndSettle();
+    expect(find.text('Einstellungen & Backup'), findsOneWidget);
+    expect(find.byIcon(Icons.archive_outlined), findsOneWidget);
   });
 }
