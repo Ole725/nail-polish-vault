@@ -166,6 +166,7 @@ class _CollectionWrappedScreenState extends State<CollectionWrappedScreen> {
     return _WrappedStats(
       owned: owned,
       wishlistCount: wishlist.length,
+      combosCount: widget.controller.combos.length,
       trayCount: trays.length,
       placedCount: placedCount,
       totalTrayCapacity: trays.length * 15,
@@ -490,6 +491,7 @@ class _WrappedStats {
   const _WrappedStats({
     required this.owned,
     required this.wishlistCount,
+    required this.combosCount,
     required this.trayCount,
     required this.placedCount,
     required this.totalTrayCapacity,
@@ -510,6 +512,7 @@ class _WrappedStats {
 
   final List<NailPolish> owned;
   final int wishlistCount;
+  final int combosCount;
   final int trayCount;
   final int placedCount;
   final int totalTrayCapacity;
@@ -1123,6 +1126,12 @@ class _SharePosterSlide extends StatelessWidget {
               : '${stats.trayCount} Trays',
           AppTheme.jewelSapphire,
         ),
+        if (stats.combosCount > 0)
+          _PosterRow(
+            'Kombinationen',
+            '${stats.combosCount} gespeicherte Looks',
+            AppTheme.jewelCrimson,
+          ),
         const SizedBox(height: 16),
         const Text(
           'Tippe unten auf „Diese Karte als Bild teilen“, um diese Übersicht direkt per WhatsApp, Signal oder Instagram zu verschicken.',

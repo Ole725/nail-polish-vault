@@ -1,6 +1,7 @@
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
+import '../models/nail_combo.dart';
 import '../models/nail_polish.dart';
 import '../models/polish_tray.dart';
 import '../models/saved_link.dart';
@@ -29,7 +30,7 @@ class DatabaseHelper {
   DatabaseHelper({this.customDbPath});
 
   static const String databaseFileName = 'nail_polish_vault.db';
-  static const int _databaseVersion = 3;
+  static const int _databaseVersion = 4;
 
   final String? customDbPath;
   Database? _database;
@@ -69,6 +70,52 @@ class DatabaseHelper {
     if (oldVersion < 3) {
       await _createSavedLinksTable(db);
     }
+    if (oldVersion < 4) {
+      final cols = await db.rawQuery('PRAGMA table_info(polishes)');
+      final hasItemType = cols.any((c) => c['name'] == 'item_type');
+      if (!hasItemType) {
+        await db.execute(
+          "ALTER TABLE polishes ADD COLUMN item_type TEXT NOT NULL DEFAULT 'colorPolish'",
+        );
+      }
+      await _createCombosTables(db);
+    }
+  }
+
+  Future<void> _createCombosTables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS nail_combos (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        occasion TEXT NOT NULL DEFAULT '',
+        notes TEXT NOT NULL DEFAULT '',
+        rating INTEGER NOT NULL DEFAULT 0,
+        photo_filename TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS nail_combo_items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        combo_id INTEGER NOT NULL REFERENCES nail_combos(id) ON DELETE CASCADE,
+        polish_id INTEGER NOT NULL REFERENCES polishes(id) ON DELETE CASCADE,
+        role TEXT NOT NULL DEFAULT 'mainColor',
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        layer_note TEXT NOT NULL DEFAULT ''
+      )
+    ''');
+
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_combo_items_combo
+      ON nail_combo_items(combo_id)
+    ''');
+
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_combo_items_polish
+      ON nail_combo_items(polish_id)
+    ''');
   }
 
   Future<void> _createSavedLinksTable(Database db) async {
@@ -110,11 +157,12 @@ class DatabaseHelper {
         brand TEXT NOT NULL DEFAULT '',
         color_number TEXT NOT NULL DEFAULT '',
         barcode TEXT,
+        item_type TEXT NOT NULL DEFAULT 'colorPolish',
         is_wishlist INTEGER NOT NULL DEFAULT 0,
         purchase_date TEXT,
         price REAL,
         shop_links TEXT NOT NULL DEFAULT '[]',
-        color_hex TEXT NOT NULL DEFAULT '#C2185B',
+        color_hex TEXT NOT NULL DEFAULT '#8C142B',
         color_family TEXT NOT NULL DEFAULT 'red',
         finish TEXT NOT NULL DEFAULT 'creme',
         fill_level TEXT NOT NULL DEFAULT 'full',
@@ -159,6 +207,77 @@ class DatabaseHelper {
     ''');
 
     await _createSavedLinksTable(db);
+    await _createCombosTables(db);
+  }
+
+  // --- NAIL COMBOS / LOOKS ---
+
+  Future<List<NailCombo>> getAllCombos() async {
+    final db = await database;
+    final comboRows = await db.query(
+      'nail_combos',
+      orderBy: 'updated_at DESC, id DESC',
+    );
+    if (comboRows.isEmpty) return const [];
+
+    final itemRows = await db.query(
+      'nail_combo_items',
+      orderBy: 'sort_order ASC, id ASC',
+    );
+    final itemsByCombo = <int, List<NailComboItem>>{};
+    for (final row in itemRows) {
+      final item = NailComboItem.fromMap(row);
+      final cid = item.comboId;
+      if (cid != null) {
+        itemsByCombo.putIfAbsent(cid, () => []).add(item);
+      }
+    }
+
+    return comboRows.map((row) {
+      final id = row['id'] as int;
+      return NailCombo.fromMap(row, items: itemsByCombo[id] ?? const []);
+    }).toList();
+  }
+
+  Future<int> saveCombo(NailCombo combo) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      final int comboId;
+      if (combo.id == null) {
+        comboId = await txn.insert('nail_combos', combo.toMap());
+      } else {
+        comboId = combo.id!;
+        await txn.update(
+          'nail_combos',
+          combo.toMap(),
+          where: 'id = ?',
+          whereArgs: [comboId],
+        );
+        await txn.delete(
+          'nail_combo_items',
+          where: 'combo_id = ?',
+          whereArgs: [comboId],
+        );
+      }
+
+      for (int i = 0; i < combo.items.length; i++) {
+        final item = combo.items[i].copyWith(
+          id: null,
+          comboId: comboId,
+          sortOrder: i,
+        );
+        await txn.insert(
+          'nail_combo_items',
+          item.toMap(overrideComboId: comboId),
+        );
+      }
+      return comboId;
+    });
+  }
+
+  Future<void> deleteCombo(int comboId) async {
+    final db = await database;
+    await db.delete('nail_combos', where: 'id = ?', whereArgs: [comboId]);
   }
 
   // --- SAVED LINKS & KNOWLEDGE ---

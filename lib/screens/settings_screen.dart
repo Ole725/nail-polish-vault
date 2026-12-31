@@ -416,10 +416,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         Icons.qr_code_scanner_rounded,
                         color: colors.primary,
                       ),
-                      title: const Text('Barcode-Scanner & Open Beauty Facts'),
+                      title: const Text('Barcode-Scanner & Produkt-URL-Import'),
                       subtitle: const Text(
-                        'Scanner & Duplikat-Check arbeiten offline. Optional wird bei '
-                        'Internetverbindung die offene Open Beauty Facts API abgefragt.',
+                        'Scanner & Duplikat-Check arbeiten offline. Optional werden '
+                        'Produkt-URLs oder die offene Open Beauty Facts API lokal abgefragt.',
                         style: TextStyle(fontSize: 12),
                       ),
                     ),
@@ -431,7 +431,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                       title: Text('Open Source · MIT-Lizenz'),
                       subtitle: Text(
-                        'Version 1.0.0 · github.com/Ole725/nail-polish-vault',
+                        'Version 1.1.0 · github.com/Ole725/nail-polish-vault',
                         style: TextStyle(fontSize: 12),
                       ),
                     ),

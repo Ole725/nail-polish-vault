@@ -119,6 +119,11 @@ class PolishCard extends StatelessWidget {
                           spacing: 6,
                           runSpacing: 6,
                           children: [
+                            if (polish.itemType != ProductType.colorPolish)
+                              _MiniTag(
+                                label: polish.itemType.label,
+                                color: AppTheme.jewelEmerald,
+                              ),
                             if (polish.colorNumber.isNotEmpty)
                               _MiniTag(label: '#${polish.colorNumber}'),
                             _MiniTag(label: polish.finish.label),

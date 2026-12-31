@@ -1,6 +1,34 @@
 import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 
+enum ProductType {
+  colorPolish('Farblack', Icons.palette_outlined),
+  baseCoat('Unterlack', Icons.layers_outlined),
+  topCoat('Überlack', Icons.shield_outlined),
+  topper('Topper', Icons.auto_awesome_outlined),
+  stickers('Sticker / Wraps', Icons.sticky_note_2_outlined),
+  powder('Puder / Pigment', Icons.blur_on_rounded),
+  pearlsAndGems('Perlen & Strass', Icons.diamond_outlined),
+  care('Pflege / Öl', Icons.spa_outlined);
+
+  const ProductType(this.label, this.icon);
+
+  final String label;
+  final IconData icon;
+
+  bool get isAccessory =>
+      this == ProductType.stickers ||
+      this == ProductType.powder ||
+      this == ProductType.pearlsAndGems;
+
+  static ProductType fromKey(String? key) {
+    return ProductType.values.firstWhere(
+      (e) => e.name == key,
+      orElse: () => ProductType.colorPolish,
+    );
+  }
+}
+
 enum ColorFamily {
   red('Rot', Color(0xFFD32F2F)),
   pink('Rosa / Pink', Color(0xFFE91E63)),
@@ -109,11 +137,12 @@ class NailPolish {
     this.brand = '',
     this.colorNumber = '',
     this.barcode,
+    this.itemType = ProductType.colorPolish,
     this.isWishlist = false,
     this.purchaseDate,
     this.price,
     this.shopLinks = const [],
-    this.colorHex = '#C2185B',
+    this.colorHex = '#8C142B',
     this.colorFamily = ColorFamily.red,
     this.finish = PolishFinish.creme,
     this.fillLevel = FillLevel.full,
@@ -137,6 +166,7 @@ class NailPolish {
   final String brand;
   final String colorNumber;
   final String? barcode;
+  final ProductType itemType;
   final bool isWishlist;
   final DateTime? purchaseDate;
   final double? price;
@@ -203,7 +233,7 @@ class NailPolish {
       final value = int.tryParse(cleaned, radix: 16);
       if (value != null) return Color(value);
     }
-    return const Color(0xFFC2185B);
+    return const Color(0xFF8C142B);
   }
 
   static String colorToHex(Color color) {
@@ -224,6 +254,7 @@ class NailPolish {
     String? colorNumber,
     String? barcode,
     bool clearBarcode = false,
+    ProductType? itemType,
     bool? isWishlist,
     DateTime? purchaseDate,
     bool clearPurchaseDate = false,
@@ -259,6 +290,7 @@ class NailPolish {
       brand: brand ?? this.brand,
       colorNumber: colorNumber ?? this.colorNumber,
       barcode: clearBarcode ? null : (barcode ?? this.barcode),
+      itemType: itemType ?? this.itemType,
       isWishlist: isWishlist ?? this.isWishlist,
       purchaseDate:
           clearPurchaseDate ? null : (purchaseDate ?? this.purchaseDate),
@@ -293,6 +325,7 @@ class NailPolish {
       'barcode': (barcode == null || barcode!.trim().isEmpty)
           ? null
           : barcode!.trim(),
+      'item_type': itemType.name,
       'is_wishlist': isWishlist ? 1 : 0,
       'purchase_date': purchaseDate?.toIso8601String(),
       'price': price,
@@ -340,13 +373,14 @@ class NailPolish {
       brand: (map['brand'] as String?) ?? '',
       colorNumber: (map['color_number'] as String?) ?? '',
       barcode: map['barcode'] as String?,
+      itemType: ProductType.fromKey(map['item_type'] as String?),
       isWishlist: ((map['is_wishlist'] as int?) ?? 0) == 1,
       purchaseDate: map['purchase_date'] != null
           ? DateTime.tryParse(map['purchase_date'] as String)
           : null,
       price: (map['price'] as num?)?.toDouble(),
       shopLinks: decodedLinks,
-      colorHex: (map['color_hex'] as String?) ?? '#C2185B',
+      colorHex: (map['color_hex'] as String?) ?? '#8C142B',
       colorFamily: ColorFamily.fromKey(map['color_family'] as String?),
       finish: PolishFinish.fromKey(map['finish'] as String?),
       fillLevel: FillLevel.fromKey(map['fill_level'] as String?),

@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as p;
@@ -59,6 +60,20 @@ class PhotoStorageService {
     final targetPath = p.join(dir.path, filename);
 
     await File(picked.path).copy(targetPath);
+    return filename;
+  }
+
+  Future<String> saveBytesAsPhoto(
+    Uint8List bytes, {
+    String extension = '.png',
+    String prefix = 'polish',
+  }) async {
+    final dir = await getPhotosDirectory();
+    final safeExt = extension.startsWith('.') ? extension : '.$extension';
+    final filename =
+        '${prefix}_${DateTime.now().millisecondsSinceEpoch}_${_random.nextInt(999999).toString().padLeft(6, '0')}$safeExt';
+    final targetPath = p.join(dir.path, filename);
+    await File(targetPath).writeAsBytes(bytes, flush: true);
     return filename;
   }
 

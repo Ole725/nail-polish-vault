@@ -6,6 +6,8 @@ import '../data/database_helper.dart';
 import '../data/vault_controller.dart';
 import '../models/nail_polish.dart';
 import '../services/open_beauty_facts_service.dart';
+import '../services/preview_image_generator.dart';
+import '../services/product_url_importer_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/color_picker_sheet.dart';
 import '../widgets/color_swatch_dot.dart';
@@ -41,6 +43,7 @@ class PolishFormScreen extends StatefulWidget {
 class _PolishFormScreenState extends State<PolishFormScreen> {
   final _formKey = GlobalKey<FormState>();
   final _openBeautyService = OpenBeautyFactsService();
+  final _urlImporter = ProductUrlImporterService();
 
   late final TextEditingController _nameCtrl;
   late final TextEditingController _brandCtrl;
@@ -49,7 +52,9 @@ class _PolishFormScreenState extends State<PolishFormScreen> {
   late final TextEditingController _priceCtrl;
   late final TextEditingController _notesCtrl;
   final TextEditingController _newLinkCtrl = TextEditingController();
+  final TextEditingController _importUrlCtrl = TextEditingController();
 
+  late ProductType _itemType;
   late bool _isWishlist;
   DateTime? _purchaseDate;
   late List<String> _shopLinks;
@@ -73,6 +78,9 @@ class _PolishFormScreenState extends State<PolishFormScreen> {
   final List<String> _newlyCreatedPhotos = [];
   List<DuplicateCheckResult> _barcodeDuplicates = const [];
   bool _isLookingUpBarcode = false;
+  bool _isImportingUrl = false;
+  bool _isGeneratingPreviews = false;
+  bool _hasGeneratedPreviews = false;
   bool _isSaving = false;
   bool _saved = false;
 
@@ -95,10 +103,11 @@ class _PolishFormScreenState extends State<PolishFormScreen> {
     );
     _notesCtrl = TextEditingController(text: existing?.notes ?? '');
 
+    _itemType = existing?.itemType ?? ProductType.colorPolish;
     _isWishlist = existing?.isWishlist ?? widget.initialIsWishlist;
     _purchaseDate = existing?.purchaseDate;
     _shopLinks = List<String>.from(existing?.shopLinks ?? const []);
-    _colorHex = existing?.colorHex ?? '#C2185B';
+    _colorHex = existing?.colorHex ?? '#8C142B';
     _colorFamily = existing?.colorFamily ?? ColorFamily.red;
     _finish = existing?.finish ?? PolishFinish.creme;
     _fillLevel = existing?.fillLevel ?? FillLevel.full;
@@ -144,7 +153,156 @@ class _PolishFormScreenState extends State<PolishFormScreen> {
     _priceCtrl.dispose();
     _notesCtrl.dispose();
     _newLinkCtrl.dispose();
+    _importUrlCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _importFromProductUrl() async {
+    final raw = _importUrlCtrl.text.trim();
+    if (raw.isEmpty || _isImportingUrl) return;
+
+    setState(() => _isImportingUrl = true);
+    try {
+      final res = await _urlImporter.importFromUrl(
+        raw,
+        photoStorage: widget.controller.photoStorage,
+      );
+      if (!mounted) return;
+
+      setState(() {
+        if (res.name != null && res.name!.isNotEmpty) {
+          _nameCtrl.text = res.name!;
+        }
+        if (res.brand != null && res.brand!.isNotEmpty) {
+          _brandCtrl.text = res.brand!;
+        }
+        if (res.colorNumber != null && res.colorNumber!.isNotEmpty) {
+          _colorNumberCtrl.text = res.colorNumber!;
+        }
+        if (res.barcode != null && res.barcode!.isNotEmpty) {
+          _barcodeCtrl.text = res.barcode!;
+        }
+        if (res.price != null) {
+          _priceCtrl.text = res.price!.toStringAsFixed(2).replaceAll('.', ',');
+        }
+        if (res.itemType != null) {
+          _itemType = res.itemType!;
+        }
+        if (res.finish != null) {
+          _finish = res.finish!;
+        }
+        if (res.colorHex != null) {
+          _colorHex = res.colorHex!;
+        }
+        if (res.colorFamily != null) {
+          _colorFamily = res.colorFamily!;
+        }
+        if (!_shopLinks.contains(res.sourceUrl)) {
+          _shopLinks.add(res.sourceUrl);
+        }
+        if (res.photoBottle != null) {
+          _newlyCreatedPhotos.add(res.photoBottle!);
+          _photoBottle = res.photoBottle;
+        }
+        if (res.photoSwatch != null) {
+          _newlyCreatedPhotos.add(res.photoSwatch!);
+          _photoSwatch = res.photoSwatch;
+        }
+        if (res.photoNails != null) {
+          _newlyCreatedPhotos.add(res.photoNails!);
+          _photoNails = res.photoNails;
+        }
+        if (res.generatedPreviewNotice) {
+          _hasGeneratedPreviews = true;
+        }
+      });
+
+      if (res.barcode != null && res.barcode!.isNotEmpty) {
+        final dups = await widget.controller.checkBarcodeDuplicates(
+          res.barcode!,
+          excludePolishId: widget.existingPolish?.id,
+        );
+        if (mounted) {
+          setState(() => _barcodeDuplicates = dups);
+          if (dups.isNotEmpty) {
+            await _showDuplicateDialog(dups);
+          }
+        }
+      }
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              res.partialFallback
+                  ? 'Shop-Seite blockiert Direktabruf – URL, Name & Infos aus dem Link übernommen.'
+                  : 'Produktdaten & Vorschaubilder übernommen! Du kannst sie jederzeit durch eigene Fotos ersetzen.',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('URL-Import fehlgeschlagen: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isImportingUrl = false);
+    }
+  }
+
+  Future<void> _generateColorAndNailPreviews() async {
+    if (_isGeneratingPreviews) return;
+    setState(() => _isGeneratingPreviews = true);
+    try {
+      final color = NailPolish.parseHexColor(_colorHex);
+      final swatchBytes =
+          await PreviewImageGenerator.generateSwatchPreviewBytes(
+            color,
+            _finish,
+          );
+      final nailsBytes = await PreviewImageGenerator.generateNailsPreviewBytes(
+        color,
+        _finish,
+      );
+
+      String? newSwatch;
+      String? newNails;
+      if (swatchBytes != null) {
+        newSwatch = await widget.controller.photoStorage.saveBytesAsPhoto(
+          swatchBytes,
+          extension: '.png',
+          prefix: 'preview_swatch',
+        );
+        _newlyCreatedPhotos.add(newSwatch);
+      }
+      if (nailsBytes != null) {
+        newNails = await widget.controller.photoStorage.saveBytesAsPhoto(
+          nailsBytes,
+          extension: '.png',
+          prefix: 'preview_nails',
+        );
+        _newlyCreatedPhotos.add(newNails);
+      }
+
+      if (mounted) {
+        setState(() {
+          if (newSwatch != null) _photoSwatch = newSwatch;
+          if (newNails != null) _photoNails = newNails;
+          _hasGeneratedPreviews = true;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Farb- & Finger-Vorschau erstellt – später einfach durch eigene Fotos ersetzen!',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isGeneratingPreviews = false);
+    }
   }
 
   Future<void> _scanBarcode() async {
@@ -428,6 +586,7 @@ class _PolishFormScreenState extends State<PolishFormScreen> {
         barcode: _barcodeCtrl.text.trim().isEmpty
             ? null
             : _barcodeCtrl.text.trim(),
+        itemType: _itemType,
         isWishlist: _isWishlist,
         purchaseDate: _purchaseDate,
         price: parsedPrice,
@@ -522,6 +681,112 @@ class _PolishFormScreenState extends State<PolishFormScreen> {
               },
             ),
             const SizedBox(height: 18),
+
+            // --- Schnell-Import aus Produkt-URL ---
+            _SectionHeader(
+              title: 'Aus Produkt-URL importieren',
+              trailing: _isImportingUrl
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : null,
+            ),
+            const SizedBox(height: 8),
+            Card(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: BorderSide(
+                  color: AppTheme.jewelEmerald.withValues(alpha: 0.45),
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _importUrlCtrl,
+                            keyboardType: TextInputType.url,
+                            decoration: const InputDecoration(
+                              hintText: 'Shop-Link einfügen (dm, Douglas, ILNP…)',
+                              prefixIcon: Icon(Icons.language_rounded),
+                              isDense: true,
+                            ),
+                            onSubmitted: (_) => _importFromProductUrl(),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton(
+                          onPressed: _isImportingUrl
+                              ? null
+                              : _importFromProductUrl,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppTheme.jewelEmerald,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 14,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                          child: const Text('Laden'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'Liest Name, Marke, Preis, EAN, Produktfoto & Farbe automatisch aus der URL und erstellt Farb- & Finger-Vorschaubilder.',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: AppTheme.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+
+            // --- Produkttyp ---
+            const _SectionHeader(title: 'Produkttyp'),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: ProductType.values.map((t) {
+                return ChoiceChip(
+                  avatar: Icon(
+                    t.icon,
+                    size: 15,
+                    color: _itemType == t
+                        ? Colors.white
+                        : AppTheme.textSecondary,
+                  ),
+                  label: Text(t.label),
+                  selected: _itemType == t,
+                  onSelected: (_) {
+                    setState(() {
+                      _itemType = t;
+                      if (t == ProductType.baseCoat) {
+                        _finish = PolishFinish.baseCoat;
+                      } else if (t == ProductType.topCoat) {
+                        _finish = PolishFinish.topCoat;
+                      } else if (t == ProductType.care) {
+                        _finish = PolishFinish.care;
+                      }
+                    });
+                  },
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 20),
 
             // --- Barcode + Duplikat-Check ---
             _SectionHeader(
@@ -1026,8 +1291,41 @@ class _PolishFormScreenState extends State<PolishFormScreen> {
             const SizedBox(height: 22),
 
             // --- 4 Foto-Slots ---
-            const _SectionHeader(title: 'Fotos (4 feste Slots)'),
-            const SizedBox(height: 8),
+            _SectionHeader(
+              title: 'Fotos (4 feste Slots)',
+              trailing: TextButton.icon(
+                onPressed: _isGeneratingPreviews
+                    ? null
+                    : _generateColorAndNailPreviews,
+                icon: _isGeneratingPreviews
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(
+                        Icons.auto_fix_high_rounded,
+                        size: 16,
+                        color: AppTheme.jewelGold,
+                      ),
+                label: const Text(
+                  'Vorschau aus Farbe',
+                  style: TextStyle(fontSize: 12),
+                ),
+              ),
+            ),
+            if (_hasGeneratedPreviews)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 8),
+                child: Text(
+                  'Vorschaubilder generiert – tippe auf ein Bild, um es nach dem Ausprobieren durch dein eigenes Foto zu ersetzen.',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: AppTheme.jewelGold,
+                  ),
+                ),
+              ),
+            const SizedBox(height: 6),
             PhotoSlotsGrid(
               photosDirPath: widget.controller.photosDirPath,
               photoBottle: _photoBottle,

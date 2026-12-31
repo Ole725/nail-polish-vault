@@ -63,6 +63,25 @@ void main() {
     expect(find.text('Links'), findsOneWidget);
     expect(find.text('Backup'), findsOneWidget);
 
+    // Switch to Kombinationen view inside Sammlung
+    await tester.tap(find.text('Kombinationen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Deine Kombinationen & Looks'), findsOneWidget);
+    expect(find.text('Neue Kombi'), findsOneWidget);
+
+    // Switch back to Lacke & Zubehör
+    await tester.tap(find.text('Lacke & Zubehör'));
+    await tester.pumpAndSettle();
+    expect(find.text('Typ'), findsOneWidget);
+
+    // Open Neuer Lack form and verify URL import card is rendered
+    await tester.tap(find.text('Neuer Lack'));
+    await tester.pumpAndSettle();
+    expect(find.text('AUS PRODUKT-URL IMPORTIEREN'), findsOneWidget);
+    expect(find.text('Laden'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
     // Open Collection Wrapped from Sammlung AppBar
     await tester.tap(find.byTooltip('Sammlungs-Rückblick & Teilen'));
     await tester.pumpAndSettle();

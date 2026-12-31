@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import '../models/nail_combo.dart';
 import '../models/nail_polish.dart';
 import '../models/polish_tray.dart';
 import '../models/saved_link.dart';
@@ -22,6 +23,7 @@ class VaultController extends ChangeNotifier {
   List<NailPolish> _polishes = const [];
   List<PolishTray> _trays = const [];
   List<SavedLink> _savedLinks = const [];
+  List<NailCombo> _combos = const [];
   String _photosDirPath = '';
   bool _isLoading = true;
   AppAccentTheme _accentTheme = AppAccentTheme.crimson;
@@ -35,6 +37,22 @@ class VaultController extends ChangeNotifier {
   List<NailPolish> get allPolishes => _polishes;
   List<PolishTray> get trays => _trays;
   List<SavedLink> get savedLinks => _savedLinks;
+  List<NailCombo> get combos => _combos;
+
+  NailCombo? comboById(int? comboId) {
+    if (comboId == null) return null;
+    for (final c in _combos) {
+      if (c.id == comboId) return c;
+    }
+    return null;
+  }
+
+  List<NailCombo> combosForPolish(int? polishId) {
+    if (polishId == null) return const [];
+    return _combos
+        .where((c) => c.items.any((item) => item.polishId == polishId))
+        .toList();
+  }
 
   List<NailPolish> get collectionPolishes =>
       _polishes.where((p) => !p.isWishlist).toList();
@@ -120,12 +138,34 @@ class VaultController extends ChangeNotifier {
       _db.getAllTrays(),
       _db.getSetting('accent_theme'),
       _db.getAllSavedLinks(),
+      _db.getAllCombos(),
     ]);
     _polishes = results[0] as List<NailPolish>;
     _trays = results[1] as List<PolishTray>;
     _accentTheme = AppAccentTheme.fromKey(results[2] as String?);
     _savedLinks = results[3] as List<SavedLink>;
+    _combos = results[4] as List<NailCombo>;
     notifyListeners();
+  }
+
+  Future<int> saveCombo(NailCombo combo, {NailCombo? previous}) async {
+    final id = await _db.saveCombo(combo);
+    if (previous != null &&
+        previous.photoFilename != null &&
+        previous.photoFilename != combo.photoFilename) {
+      await _photoStorage.deletePhoto(previous.photoFilename);
+    }
+    await reloadAll();
+    return id;
+  }
+
+  Future<void> deleteCombo(NailCombo combo) async {
+    if (combo.id == null) return;
+    await _db.deleteCombo(combo.id!);
+    if (combo.photoFilename != null) {
+      await _photoStorage.deletePhoto(combo.photoFilename);
+    }
+    await reloadAll();
   }
 
   Future<void> saveLink(SavedLink link) async {

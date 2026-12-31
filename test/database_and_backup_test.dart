@@ -2,9 +2,11 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nail_polish_vault/data/database_helper.dart';
+import 'package:nail_polish_vault/models/nail_combo.dart';
 import 'package:nail_polish_vault/models/nail_polish.dart';
 import 'package:nail_polish_vault/models/polish_tray.dart';
 import 'package:nail_polish_vault/models/saved_link.dart';
+import 'package:nail_polish_vault/services/product_url_importer_service.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -205,5 +207,148 @@ void main() {
     await dbHelper.deleteSavedLink(customId);
     final afterDelete = await dbHelper.getAllSavedLinks();
     expect(afterDelete.any((l) => l.id == customId), isFalse);
+  });
+
+  test('persists ProductType and NailCombo links with cascade delete', () async {
+    final now = DateTime.now();
+    final baseId = await dbHelper.insertPolish(
+      NailPolish(
+        name: 'Strong Start',
+        brand: 'essie',
+        itemType: ProductType.baseCoat,
+        finish: PolishFinish.baseCoat,
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    final colorId = await dbHelper.insertPolish(
+      NailPolish(
+        name: 'Bordeaux',
+        brand: 'essie',
+        itemType: ProductType.colorPolish,
+        colorHex: '#6E1423',
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    final pearlsId = await dbHelper.insertPolish(
+      NailPolish(
+        name: 'Halbperlen Gold',
+        brand: 'Nail-Art',
+        itemType: ProductType.pearlsAndGems,
+        finish: PolishFinish.shimmer,
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+
+    final loaded = await dbHelper.getAllPolishes();
+    expect(
+      loaded.firstWhere((p) => p.id == baseId).itemType,
+      ProductType.baseCoat,
+    );
+    expect(
+      loaded.firstWhere((p) => p.id == pearlsId).itemType,
+      ProductType.pearlsAndGems,
+    );
+
+    final comboId = await dbHelper.saveCombo(
+      NailCombo(
+        name: 'Turnier-Bordeaux mit Perlen',
+        occasion: 'Standard-Turnier',
+        notes: 'Ringfinger mit Gold-Halbperlen',
+        rating: 5,
+        items: [
+          NailComboItem(polishId: baseId, role: ComboRole.baseCoat, sortOrder: 0),
+          NailComboItem(
+            polishId: colorId,
+            role: ComboRole.mainColor,
+            sortOrder: 1,
+            layerNote: '2 Schichten',
+          ),
+          NailComboItem(
+            polishId: pearlsId,
+            role: ComboRole.extra,
+            sortOrder: 2,
+            layerNote: 'Ringfinger',
+          ),
+        ],
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+
+    final combos = await dbHelper.getAllCombos();
+    expect(combos.length, 1);
+    expect(combos.first.id, comboId);
+    expect(combos.first.items.length, 3);
+    expect(combos.first.items[1].layerNote, '2 Schichten');
+
+    // Deleting one linked product removes only that combo item via ON DELETE CASCADE
+    await dbHelper.deletePolish(pearlsId);
+    final combosAfterDelete = await dbHelper.getAllCombos();
+    expect(combosAfterDelete.single.items.length, 2);
+
+    await dbHelper.deleteCombo(comboId);
+    expect(await dbHelper.getAllCombos(), isEmpty);
+  });
+
+  test('ProductUrlImporterService parses URL hints, JSON-LD and product types', () {
+    final uri = Uri.parse(
+      'https://www.dm.de/essie-nagellack-50-bordeaux-p3600531591953.html',
+    );
+    final hints = ProductUrlImporterService.parseHintsFromUrl(uri);
+    expect(hints.brand, 'Essie');
+    expect(hints.barcode, '3600531591953');
+    expect(hints.colorNumber, '50');
+
+    const sampleHtml = '''
+      <html>
+        <head>
+          <meta property="og:image" content="/img/bordeaux-hand.jpg" />
+          <script type="application/ld+json">
+          {
+            "@context": "https://schema.org",
+            "@type": "Product",
+            "name": "essie Nagellack 50 Bordeaux",
+            "brand": {"@type": "Brand", "name": "essie"},
+            "gtin13": "3600531591953",
+            "image": ["https://cdn.example.com/bottle.jpg", "https://cdn.example.com/nails.jpg"],
+            "offers": {"@type": "Offer", "price": "8.95"}
+          }
+          </script>
+        </head>
+      </html>
+    ''';
+    final parsed = ProductUrlImporterService.parseHtmlMetadata(
+      sampleHtml,
+      baseUri: uri,
+    );
+    expect(parsed.name, 'essie Nagellack 50 Bordeaux');
+    expect(parsed.brand, 'essie');
+    expect(parsed.barcode, '3600531591953');
+    expect(parsed.price, 8.95);
+    expect(parsed.imageUrls.length, 3);
+
+    expect(
+      ProductUrlImporterService.inferProductType('essie Strong Start Unterlack Base Coat'),
+      ProductType.baseCoat,
+    );
+    expect(
+      ProductUrlImporterService.inferProductType('3D Gold Nagelsticker & Wraps'),
+      ProductType.stickers,
+    );
+    expect(
+      ProductUrlImporterService.inferProductType('Mirror Chrome Puder Pigment'),
+      ProductType.powder,
+    );
+    expect(
+      ProductUrlImporterService.inferProductType('Nail-Art Strass & Halbperlen'),
+      ProductType.pearlsAndGems,
+    );
+    expect(
+      ProductUrlImporterService.inferFinish('Holo Taco Linear Glitter'),
+      PolishFinish.holo,
+    );
   });
 }

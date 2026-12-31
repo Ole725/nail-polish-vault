@@ -9,6 +9,7 @@ import '../theme/app_theme.dart';
 import '../widgets/color_swatch_dot.dart';
 import '../widgets/photo_slots_grid.dart';
 import '../widgets/tray_slot_picker_sheet.dart';
+import 'combo_screens.dart';
 import 'polish_form_screen.dart';
 
 class PolishDetailScreen extends StatelessWidget {
@@ -251,6 +252,8 @@ class PolishDetailScreen extends StatelessWidget {
                             spacing: 6,
                             runSpacing: 6,
                             children: [
+                              if (polish.itemType != ProductType.colorPolish)
+                                _DetailPill(polish.itemType.label),
                               if (polish.colorNumber.isNotEmpty)
                                 _DetailPill('#${polish.colorNumber}'),
                               _DetailPill(polish.finish.label),
@@ -376,6 +379,7 @@ class PolishDetailScreen extends StatelessWidget {
                   ),
                   child: Column(
                     children: [
+                      _SpecRow('Produkttyp', polish.itemType.label),
                       _SpecRow('Farbfamilie', polish.colorFamily.label),
                       _SpecRow('Finish', polish.finish.label),
                       _SpecRow(
@@ -465,6 +469,103 @@ class PolishDetailScreen extends StatelessWidget {
                       style: const TextStyle(height: 1.45),
                     ),
                   ),
+                ),
+              ],
+
+              // --- Linked Combinations ---
+              if (!polish.isWishlist) ...[
+                const SizedBox(height: 20),
+                Row(
+                  children: [
+                    const Text(
+                      'VERKNÜPFTE KOMBINATIONEN',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 1.0,
+                        color: AppTheme.textSecondary,
+                      ),
+                    ),
+                    const Spacer(),
+                    TextButton.icon(
+                      onPressed: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => ComboFormScreen(
+                              controller: controller,
+                              initialPolish: polish,
+                            ),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.add_rounded, size: 17),
+                      label: const Text('Neue Kombi'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Builder(
+                  builder: (context) {
+                    final linkedCombos = controller.combosForPolish(polish.id);
+                    if (linkedCombos.isEmpty) {
+                      return Card(
+                        child: ListTile(
+                          leading: const Icon(
+                            Icons.layers_outlined,
+                            color: AppTheme.jewelEmerald,
+                          ),
+                          title: const Text('Noch in keiner Kombination'),
+                          subtitle: const Text(
+                            'Verknüpfe diesen Lack z. B. mit Unterlack, Topper, Stickern oder Puder.',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                          onTap: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => ComboFormScreen(
+                                  controller: controller,
+                                  initialPolish: polish,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      );
+                    }
+                    return Column(
+                      children: linkedCombos.map((combo) {
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          child: ListTile(
+                            leading: const Icon(
+                              Icons.layers_rounded,
+                              color: AppTheme.jewelEmerald,
+                            ),
+                            title: Text(
+                              combo.name,
+                              style: const TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                            subtitle: Text(
+                              '${combo.items.length} verknüpfte Produkte${combo.occasion.isNotEmpty ? " · ${combo.occasion}" : ""}',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                            trailing: const Icon(Icons.chevron_right_rounded),
+                            onTap: () {
+                              if (combo.id == null) return;
+                              Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => ComboDetailScreen(
+                                    controller: controller,
+                                    comboId: combo.id!,
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        );
+                      }).toList(),
+                    );
+                  },
                 ),
               ],
             ],
