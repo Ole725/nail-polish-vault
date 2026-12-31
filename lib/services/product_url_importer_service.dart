@@ -85,36 +85,86 @@ class ProductUrlImporterService {
     String? barcode = slugParsed.barcode;
     double? price;
     String? description;
+    final extraKeywords = <String>[];
     final candidateImages = <String>[];
-    bool fetchedHtml = false;
+    bool fetchedRemote = false;
 
-    // 2. Fetch webpage HTML and parse JSON-LD + OpenGraph + product gallery
-    try {
-      final response = await _client
-          .get(uri, headers: _browserHeaders)
-          .timeout(const Duration(seconds: 10));
-      if (response.statusCode >= 200 && response.statusCode < 400) {
-        fetchedHtml = true;
-        final html = utf8.decode(response.bodyBytes, allowMalformed: true);
-        final parsed = parseHtmlMetadata(html, baseUri: uri);
-        if (parsed.name != null && parsed.name!.isNotEmpty) name = parsed.name;
-        if (parsed.brand != null && parsed.brand!.isNotEmpty) {
-          brand = parsed.brand;
+    // 2a. Shopify fast-path (Holo Taco, Mooncat, Cirque Colors, KBShimmer, etc.)
+    // Shopify exposes clean product JSON with full gallery (bottle, hand/nails, swatch) & tags.
+    if (uri.path.contains('/products/')) {
+      final shopifyUri = _buildShopifyJsonUri(uri);
+      if (shopifyUri != null) {
+        try {
+          final resp = await _client
+              .get(shopifyUri, headers: _browserHeaders)
+              .timeout(const Duration(seconds: 8));
+          if (resp.statusCode == 200) {
+            final parsed = parseShopifyProductJson(
+              utf8.decode(resp.bodyBytes, allowMalformed: true),
+            );
+            if (parsed != null) {
+              fetchedRemote = true;
+              if (parsed.name != null && parsed.name!.isNotEmpty) {
+                name = parsed.name;
+              }
+              if (parsed.brand != null && parsed.brand!.isNotEmpty) {
+                brand = parsed.brand;
+              }
+              if (parsed.barcode != null && parsed.barcode!.isNotEmpty) {
+                barcode = parsed.barcode;
+              }
+              if (parsed.price != null) price = parsed.price;
+              if (parsed.description != null && parsed.description!.isNotEmpty) {
+                description = parsed.description;
+              }
+              extraKeywords.addAll(parsed.tags);
+              if (parsed.productType != null) {
+                extraKeywords.add(parsed.productType!);
+              }
+              for (final img in parsed.imageUrls) {
+                if (!candidateImages.contains(img)) candidateImages.add(img);
+              }
+            }
+          }
+        } catch (_) {
+          // Continue to standard HTML parser below
         }
-        if (parsed.barcode != null && parsed.barcode!.isNotEmpty) {
-          barcode = parsed.barcode;
-        }
-        if (parsed.colorNumber != null && parsed.colorNumber!.isNotEmpty) {
-          colorNumber = parsed.colorNumber;
-        }
-        if (parsed.price != null) price = parsed.price;
-        if (parsed.description != null && parsed.description!.isNotEmpty) {
-          description = parsed.description;
-        }
-        candidateImages.addAll(parsed.imageUrls);
       }
-    } catch (_) {
-      // Fall back gracefully to URL slug + Open Beauty Facts
+    }
+
+    // 2b. Fetch webpage HTML and parse JSON-LD + OpenGraph + product gallery
+    if (!fetchedRemote || candidateImages.isEmpty) {
+      try {
+        final response = await _client
+            .get(uri, headers: _browserHeaders)
+            .timeout(const Duration(seconds: 10));
+        if (response.statusCode >= 200 && response.statusCode < 400) {
+          fetchedRemote = true;
+          final html = utf8.decode(response.bodyBytes, allowMalformed: true);
+          final parsed = parseHtmlMetadata(html, baseUri: uri);
+          if (parsed.name != null &&
+              parsed.name!.isNotEmpty &&
+              (name == null || name.isEmpty || name == slugParsed.name)) {
+            name = parsed.name;
+          }
+          if (parsed.brand != null && parsed.brand!.isNotEmpty) {
+            brand ??= parsed.brand;
+          }
+          if (parsed.barcode != null && parsed.barcode!.isNotEmpty) {
+            barcode ??= parsed.barcode;
+          }
+          if (parsed.colorNumber != null && parsed.colorNumber!.isNotEmpty) {
+            colorNumber ??= parsed.colorNumber;
+          }
+          price ??= parsed.price;
+          description ??= parsed.description;
+          for (final img in parsed.imageUrls) {
+            if (!candidateImages.contains(img)) candidateImages.add(img);
+          }
+        }
+      } catch (_) {
+        // Fall back gracefully to URL slug + Open Beauty Facts
+      }
     }
 
     // 3. Optional free Open Beauty Facts enrichment if an EAN was discovered
@@ -136,6 +186,7 @@ class ProductUrlImporterService {
       name ?? '',
       brand ?? '',
       description ?? '',
+      ...extraKeywords,
       uri.path,
     ].join(' ');
 
@@ -143,15 +194,16 @@ class ProductUrlImporterService {
     final inferredFinish = inferFinish(combinedText, itemType: inferredType);
     colorNumber ??= extractColorNumber(name ?? '');
 
-    // 4. Download product photos (bottle + optional nail/swatch image)
+    // 4. Select the best bottle, hand/nails, and swatch URLs BEFORE downloading
     String? photoBottle;
     String? photoSwatch;
     String? photoNails;
     Uint8List? primaryImageBytes;
     bool generatedPreviewNotice = false;
 
+    final rankedUrls = selectBestGalleryUrls(candidateImages);
     final downloaded = <({String url, Uint8List bytes})>[];
-    for (final imgUrl in candidateImages.take(6)) {
+    for (final imgUrl in rankedUrls) {
       if (downloaded.length >= 3) break;
       final bytes = await _downloadImageBytes(imgUrl);
       if (bytes != null) {
@@ -283,8 +335,133 @@ class ProductUrlImporterService {
       photoSwatch: photoSwatch,
       photoNails: photoNails,
       generatedPreviewNotice: generatedPreviewNotice,
-      partialFallback: !fetchedHtml,
+      partialFallback: !fetchedRemote,
     );
+  }
+
+  static Uri? _buildShopifyJsonUri(Uri uri) {
+    final cleanPath = uri.path.replaceAll(RegExp(r'/+$'), '');
+    if (!cleanPath.contains('/products/') || cleanPath.endsWith('.json')) {
+      return null;
+    }
+    return uri.replace(path: '$cleanPath.json', query: '');
+  }
+
+  /// Picks the best Bottle, Hand/Nails, and Swatch candidate URLs from a full gallery
+  /// so shops like Holo Taco (with 7+ images) always download all 3 distinct angles.
+  static List<String> selectBestGalleryUrls(List<String> urls) {
+    if (urls.length <= 3) return urls;
+    String? bottleUrl;
+    String? nailUrl;
+    String? swatchUrl;
+
+    for (final u in urls) {
+      final low = u.toLowerCase();
+      if (bottleUrl == null && low.contains('bottle') && !low.contains('hand')) {
+        bottleUrl = u;
+      } else if (nailUrl == null &&
+          (low.contains('hand') ||
+              low.contains('nail') ||
+              low.contains('finger') ||
+              low.contains('model') ||
+              low.contains('look'))) {
+        nailUrl = u;
+      } else if (swatchUrl == null &&
+          (low.contains('swatch') ||
+              low.contains('macro') ||
+              low.contains('shade') ||
+              low.contains('texture') ||
+              low.contains('brush'))) {
+        swatchUrl = u;
+      }
+    }
+
+    final selected = <String>[];
+    void addUnique(String? u) {
+      if (u != null && !selected.contains(u)) selected.add(u);
+    }
+
+    addUnique(bottleUrl ?? urls.first);
+    addUnique(nailUrl);
+    addUnique(swatchUrl);
+    for (final u in urls) {
+      if (selected.length >= 4) break;
+      addUnique(u);
+    }
+    return selected;
+  }
+
+  /// Parses Shopify `/products/<handle>.json` (used by Holo Taco, Mooncat, Cirque, etc.).
+  static ({
+    String? name,
+    String? brand,
+    String? barcode,
+    double? price,
+    String? description,
+    String? productType,
+    List<String> tags,
+    List<String> imageUrls,
+  })? parseShopifyProductJson(String rawJson) {
+    try {
+      final decoded = jsonDecode(rawJson);
+      if (decoded is! Map<String, dynamic>) return null;
+      final prod = decoded['product'];
+      if (prod is! Map<String, dynamic>) return null;
+
+      final name = _cleanText(prod['title']?.toString());
+      final brand = _cleanText(prod['vendor']?.toString());
+      final productType = _cleanText(prod['product_type']?.toString());
+      final description = _cleanText(prod['body_html']?.toString());
+
+      final tags = <String>[];
+      final rawTags = prod['tags'];
+      if (rawTags is String) {
+        tags.addAll(
+          rawTags.split(',').map((t) => t.trim()).where((t) => t.isNotEmpty),
+        );
+      } else if (rawTags is List) {
+        tags.addAll(rawTags.map((t) => t.toString().trim()));
+      }
+
+      double? price;
+      String? barcode;
+      final variants = prod['variants'];
+      if (variants is List && variants.isNotEmpty && variants.first is Map) {
+        final v = variants.first as Map;
+        final pRaw = v['price']?.toString();
+        if (pRaw != null) price = double.tryParse(pRaw.replaceAll(',', '.'));
+        final bRaw = v['barcode']?.toString().trim();
+        if (bRaw != null && RegExp(r'^\d{8,14}$').hasMatch(bRaw)) {
+          barcode = bRaw;
+        }
+      }
+
+      final imageUrls = <String>[];
+      final images = prod['images'];
+      if (images is List) {
+        for (final item in images) {
+          if (item is Map && item['src'] is String) {
+            final src = (item['src'] as String).trim();
+            if (src.isNotEmpty && !imageUrls.contains(src)) {
+              imageUrls.add(src);
+            }
+          }
+        }
+      }
+
+      return (
+        name: name,
+        brand: brand,
+        barcode: barcode,
+        price: price,
+        description: description,
+        productType: productType,
+        tags: tags,
+        imageUrls: imageUrls,
+      );
+    } catch (_) {
+      return null;
+    }
   }
 
   static String normalizeUrl(String raw) {

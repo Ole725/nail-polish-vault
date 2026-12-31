@@ -121,9 +121,9 @@ class SavedLink {
       ),
       SavedLink(
         title: 'Holo Taco',
-        url: 'https://www.holotaco.com',
+        url: 'https://www.holotaco.com/',
         category: LinkCategory.indie,
-        description: 'Bekannt für intensive lineare Holos, Glitzer & Effekt-Topper.',
+        description: 'Bekannt für intensive lineare Holos, Glitzer & Effekt-Topper (inkl. direktem URL-Import!).',
         createdAt: now,
       ),
       SavedLink(

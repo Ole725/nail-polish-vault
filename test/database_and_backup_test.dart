@@ -350,5 +350,38 @@ void main() {
       ProductUrlImporterService.inferFinish('Holo Taco Linear Glitter'),
       PolishFinish.holo,
     );
+
+    // Shopify JSON parser (Holo Taco, Mooncat, Cirque Colors, etc.)
+    const shopifySample = '''
+      {
+        "product": {
+          "title": "One-Coat Black",
+          "vendor": "Holo Taco",
+          "product_type": "Nail Polish",
+          "tags": "color:black, finish:creme, nail-polish",
+          "variants": [{"price": "13.50", "barcode": ""}],
+          "images": [
+            {"src": "https://cdn.shopify.com/HT-Bottle-One-CoatBlack.jpg"},
+            {"src": "https://cdn.shopify.com/alt01.png"},
+            {"src": "https://cdn.shopify.com/alt02.png"},
+            {"src": "https://cdn.shopify.com/holotaco-hand-w-bottle-zoom.jpg"},
+            {"src": "https://cdn.shopify.com/holotaco-swatch-one-coat-black.jpg"}
+          ]
+        }
+      }
+    ''';
+    final shopify = ProductUrlImporterService.parseShopifyProductJson(
+      shopifySample,
+    );
+    expect(shopify, isNotNull);
+    expect(shopify!.name, 'One-Coat Black');
+    expect(shopify.brand, 'Holo Taco');
+    expect(shopify.price, 13.50);
+    final picked = ProductUrlImporterService.selectBestGalleryUrls(
+      shopify.imageUrls,
+    );
+    expect(picked[0], contains('Bottle'));
+    expect(picked[1], contains('hand'));
+    expect(picked[2], contains('swatch'));
   });
 }
