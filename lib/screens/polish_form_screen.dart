@@ -231,14 +231,22 @@ class _PolishFormScreenState extends State<PolishFormScreen> {
       }
 
       if (mounted) {
+        final String msg;
+        if (res.partialFallback) {
+          msg =
+              'Direktabruf abgebrochen – Name, Marke & Link aus der URL übernommen.';
+        } else {
+          final parts = <String>[
+            'Produktdaten übernommen',
+            if (res.currencyConversionNote != null)
+              'Preis: ${res.currencyConversionNote}',
+            if (res.importedPhotoCount > 0)
+              '${res.importedPhotoCount} ${res.importedPhotoCount == 1 ? "Foto" : "Fotos"}',
+          ];
+          msg = '${parts.join(' · ')}!';
+        }
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              res.partialFallback
-                  ? 'Shop-Seite blockiert Direktabruf – URL, Name & Infos aus dem Link übernommen.'
-                  : 'Produktdaten & Vorschaubilder übernommen! Du kannst sie jederzeit durch eigene Fotos ersetzen.',
-            ),
-          ),
+          SnackBar(content: Text(msg)),
         );
       }
     } catch (e) {
@@ -742,7 +750,7 @@ class _PolishFormScreenState extends State<PolishFormScreen> {
                     ),
                     const SizedBox(height: 6),
                     const Text(
-                      'Liest Name, Marke, Preis, EAN, Produktfoto & Farbe automatisch aus der URL und erstellt Farb- & Finger-Vorschaubilder.',
+                      'Liest Name, Marke, Preis (inkl. USD→€ Umrechnung), Produktfotos & Farbe aus der URL (z. B. Holo Taco, dm, Douglas) und erstellt fehlende Vorschaubilder.',
                       style: TextStyle(
                         fontSize: 11.5,
                         color: AppTheme.textSecondary,

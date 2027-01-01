@@ -1,9 +1,10 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import '../models/nail_polish.dart';
+import 'currency_converter_service.dart';
 import 'open_beauty_facts_service.dart';
 import 'photo_storage_service.dart';
 import 'preview_image_generator.dart';
@@ -16,6 +17,9 @@ class ProductUrlImportResult {
     this.colorNumber,
     this.barcode,
     this.price,
+    this.originalPrice,
+    this.originalCurrency,
+    this.currencyConversionNote,
     this.description,
     this.itemType,
     this.finish,
@@ -33,7 +37,12 @@ class ProductUrlImportResult {
   final String? brand;
   final String? colorNumber;
   final String? barcode;
+
+  /// Price in EUR (automatically converted when the shop lists USD, GBP, CHF, etc.).
   final double? price;
+  final double? originalPrice;
+  final String? originalCurrency;
+  final String? currencyConversionNote;
   final String? description;
   final ProductType? itemType;
   final PolishFinish? finish;
@@ -44,17 +53,36 @@ class ProductUrlImportResult {
   final String? photoNails;
   final bool generatedPreviewNotice;
   final bool partialFallback;
+
+  int get importedPhotoCount => [
+    photoBottle,
+    photoSwatch,
+    photoNails,
+  ].where((p) => p != null && p.isNotEmpty).length;
 }
+
+typedef WebViewPageExtractor = Future<String?> Function(String url);
 
 class ProductUrlImporterService {
   ProductUrlImporterService({
     http.Client? client,
     OpenBeautyFactsService? openBeautyFacts,
+    CurrencyConverterService? currencyConverter,
+    WebViewPageExtractor? webViewExtractor,
   }) : _client = client ?? http.Client(),
-       _openBeautyFacts = openBeautyFacts ?? OpenBeautyFactsService();
+       _openBeautyFacts = openBeautyFacts ?? OpenBeautyFactsService(),
+       _currencyConverter =
+           currencyConverter ?? CurrencyConverterService(client: client),
+       _webViewExtractor = webViewExtractor ?? _defaultAndroidWebViewExtractor;
+
+  static const MethodChannel _urlReaderChannel = MethodChannel(
+    'com.nailpolishvault/url_reader',
+  );
 
   final http.Client _client;
   final OpenBeautyFactsService _openBeautyFacts;
+  final CurrencyConverterService _currencyConverter;
+  final WebViewPageExtractor _webViewExtractor;
 
   static const Map<String, String> _browserHeaders = {
     'User-Agent':
@@ -64,9 +92,22 @@ class ProductUrlImporterService {
     'Accept-Language': 'de-DE,de;q=0.9,en;q=0.8',
   };
 
+  static Future<String?> _defaultAndroidWebViewExtractor(String url) async {
+    try {
+      return await _urlReaderChannel.invokeMethod<String>(
+        'extractProductPage',
+        {'url': url},
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Imports product metadata & photos locally from a shop URL.
-  /// Also extracts dominant color and generates local Swatch & Nails preview images
-  /// when the product page does not provide separate swatch/nail photos.
+  /// Automatically uses Android's built-in WebView when direct HTTP requests are
+  /// rate-limited (e.g. Shopify/Holo Taco) or JS-rendered (e.g. dm.de), converts
+  /// foreign prices (USD, GBP, CHF…) to EUR, extracts the dominant polish color,
+  /// and generates local Swatch & Finger previews if the shop provides none.
   Future<ProductUrlImportResult> importFromUrl(
     String rawUrl, {
     required PhotoStorageService photoStorage,
@@ -77,74 +118,85 @@ class ProductUrlImporterService {
       throw const FormatException('Bitte eine gültige Produkt-URL eingeben.');
     }
 
-    // 1. Parse hints directly from the URL slug (always works, even if shop blocks scraping)
+    // 1. Parse hints directly from the URL host & slug (always works, even offline)
     final slugParsed = parseHintsFromUrl(uri);
     String? name = slugParsed.name;
     String? brand = slugParsed.brand;
     String? colorNumber = slugParsed.colorNumber;
     String? barcode = slugParsed.barcode;
-    double? price;
+    double? rawPrice;
+    String? detectedCurrency;
     String? description;
     final extraKeywords = <String>[];
     final candidateImages = <String>[];
     bool fetchedRemote = false;
 
-    // 2a. Shopify fast-path (Holo Taco, Mooncat, Cirque Colors, KBShimmer, etc.)
-    // Shopify exposes clean product JSON with full gallery (bottle, hand/nails, swatch) & tags.
+    final seenStems = <String>{};
+    void addImagesUnique(Iterable<String> imgs) {
+      for (final img in imgs) {
+        final trimmed = img.trim();
+        if (trimmed.isEmpty) continue;
+        final stem = normalizeImageStem(trimmed);
+        if (seenStems.add(stem)) {
+          candidateImages.add(trimmed);
+        }
+      }
+    }
+
+    void applyShopifyJson(String rawJson) {
+      final parsed = parseShopifyProductJson(rawJson);
+      if (parsed == null) return;
+      fetchedRemote = true;
+      if (parsed.name != null && parsed.name!.isNotEmpty) {
+        name = parsed.name;
+      }
+      if (parsed.brand != null && parsed.brand!.isNotEmpty) {
+        brand = parsed.brand;
+      }
+      if (parsed.barcode != null && parsed.barcode!.isNotEmpty) {
+        barcode = parsed.barcode;
+      }
+      if (parsed.price != null) rawPrice = parsed.price;
+      if (parsed.description != null && parsed.description!.isNotEmpty) {
+        description = parsed.description;
+      }
+      extraKeywords.addAll(parsed.tags);
+      if (parsed.productType != null) {
+        extraKeywords.add(parsed.productType!);
+      }
+      addImagesUnique(parsed.imageUrls);
+    }
+
+    // 2a. Shopify fast-path via direct HTTP
     if (uri.path.contains('/products/')) {
       final shopifyUri = _buildShopifyJsonUri(uri);
       if (shopifyUri != null) {
         try {
           final resp = await _client
               .get(shopifyUri, headers: _browserHeaders)
-              .timeout(const Duration(seconds: 8));
+              .timeout(const Duration(seconds: 7));
           if (resp.statusCode == 200) {
-            final parsed = parseShopifyProductJson(
-              utf8.decode(resp.bodyBytes, allowMalformed: true),
-            );
-            if (parsed != null) {
-              fetchedRemote = true;
-              if (parsed.name != null && parsed.name!.isNotEmpty) {
-                name = parsed.name;
-              }
-              if (parsed.brand != null && parsed.brand!.isNotEmpty) {
-                brand = parsed.brand;
-              }
-              if (parsed.barcode != null && parsed.barcode!.isNotEmpty) {
-                barcode = parsed.barcode;
-              }
-              if (parsed.price != null) price = parsed.price;
-              if (parsed.description != null && parsed.description!.isNotEmpty) {
-                description = parsed.description;
-              }
-              extraKeywords.addAll(parsed.tags);
-              if (parsed.productType != null) {
-                extraKeywords.add(parsed.productType!);
-              }
-              for (final img in parsed.imageUrls) {
-                if (!candidateImages.contains(img)) candidateImages.add(img);
-              }
-            }
+            applyShopifyJson(utf8.decode(resp.bodyBytes, allowMalformed: true));
           }
         } catch (_) {
-          // Continue to standard HTML parser below
+          // Continue to HTML / WebView fallback
         }
       }
     }
 
-    // 2b. Fetch webpage HTML and parse JSON-LD + OpenGraph + product gallery
+    // 2b. Standard HTML fetch via direct HTTP
     if (!fetchedRemote || candidateImages.isEmpty) {
       try {
         final response = await _client
             .get(uri, headers: _browserHeaders)
-            .timeout(const Duration(seconds: 10));
+            .timeout(const Duration(seconds: 8));
         if (response.statusCode >= 200 && response.statusCode < 400) {
           fetchedRemote = true;
           final html = utf8.decode(response.bodyBytes, allowMalformed: true);
           final parsed = parseHtmlMetadata(html, baseUri: uri);
           if (parsed.name != null &&
               parsed.name!.isNotEmpty &&
-              (name == null || name.isEmpty || name == slugParsed.name)) {
+              (name == null || name!.isEmpty || name == slugParsed.name)) {
             name = parsed.name;
           }
           if (parsed.brand != null && parsed.brand!.isNotEmpty) {
@@ -156,29 +208,90 @@ class ProductUrlImporterService {
           if (parsed.colorNumber != null && parsed.colorNumber!.isNotEmpty) {
             colorNumber ??= parsed.colorNumber;
           }
-          price ??= parsed.price;
+          rawPrice ??= parsed.price;
+          detectedCurrency ??= parsed.currency;
           description ??= parsed.description;
-          for (final img in parsed.imageUrls) {
-            if (!candidateImages.contains(img)) candidateImages.add(img);
-          }
+          addImagesUnique(parsed.imageUrls);
         }
       } catch (_) {
-        // Fall back gracefully to URL slug + Open Beauty Facts
+        // Continue to native Android WebView fallback
+      }
+    }
+
+    // 2c. Native Android WebView fallback (handles Shopify/Holo Taco 429 & JS-rendered shops)
+    if (!fetchedRemote || candidateImages.isEmpty || rawPrice == null) {
+      final webPayloadRaw = await _webViewExtractor(normalizedUrl);
+      if (webPayloadRaw != null && webPayloadRaw.isNotEmpty) {
+        final webData = parseWebViewExtractionPayload(
+          webPayloadRaw,
+          baseUri: uri,
+        );
+        if (webData != null) {
+          fetchedRemote = true;
+          if (webData.shopifyJson != null && webData.shopifyJson!.isNotEmpty) {
+            applyShopifyJson(webData.shopifyJson!);
+          }
+          if (webData.name != null &&
+              webData.name!.isNotEmpty &&
+              (name == null || name!.isEmpty || name == slugParsed.name)) {
+            name = webData.name;
+          }
+          if (webData.brand != null && webData.brand!.isNotEmpty) {
+            brand = webData.brand;
+          }
+          if (webData.barcode != null && webData.barcode!.isNotEmpty) {
+            barcode ??= webData.barcode;
+          }
+          if (webData.colorNumber != null && webData.colorNumber!.isNotEmpty) {
+            colorNumber ??= webData.colorNumber;
+          }
+          rawPrice ??= webData.price;
+          if (webData.currency != null && webData.currency!.isNotEmpty) {
+            detectedCurrency = webData.currency;
+          }
+          description ??= webData.description;
+          addImagesUnique(webData.imageUrls);
+        }
       }
     }
 
     // 3. Optional free Open Beauty Facts enrichment if an EAN was discovered
     if (barcode != null &&
-        barcode.isNotEmpty &&
+        barcode!.isNotEmpty &&
         (name == null || brand == null)) {
-      final obf = await _openBeautyFacts.lookupBarcode(barcode);
+      final obf = await _openBeautyFacts.lookupBarcode(barcode!);
       if (obf != null) {
-        if ((name == null || name.isEmpty) && obf.name != null) {
+        if ((name == null || name!.isEmpty) && obf.name != null) {
           name = obf.name;
         }
-        if ((brand == null || brand.isEmpty) && obf.brand != null) {
+        if ((brand == null || brand!.isEmpty) && obf.brand != null) {
           brand = obf.brand;
         }
+      }
+    }
+
+    // 4. Convert foreign currencies (USD, GBP, CHF…) automatically into EUR
+    double? finalEurPrice = rawPrice;
+    double? originalPrice;
+    String? originalCurrency;
+    String? conversionNote;
+
+    if (rawPrice != null) {
+      final effectiveCurrency =
+          CurrencyConverterService.normalizeCurrencyCode(detectedCurrency) ??
+          CurrencyConverterService.inferCurrencyFromHost(uri.host) ??
+          'EUR';
+      originalCurrency = effectiveCurrency;
+      originalPrice = rawPrice;
+      if (effectiveCurrency != 'EUR') {
+        final converted = await _currencyConverter.convertToEur(
+          amount: rawPrice!,
+          fromCurrency: effectiveCurrency,
+        );
+        finalEurPrice = converted.eurAmount;
+        conversionNote = converted.shortGermanSummary;
+      } else {
+        finalEurPrice = double.parse(rawPrice!.toStringAsFixed(2));
       }
     }
 
@@ -194,11 +307,12 @@ class ProductUrlImporterService {
     final inferredFinish = inferFinish(combinedText, itemType: inferredType);
     colorNumber ??= extractColorNumber(name ?? '');
 
-    // 4. Select the best bottle, hand/nails, and swatch URLs BEFORE downloading
+    // 5. Select the best bottle, hand/nails, and swatch URLs BEFORE downloading
     String? photoBottle;
     String? photoSwatch;
     String? photoNails;
-    Uint8List? primaryImageBytes;
+    Uint8List? bottleBytes;
+    Uint8List? swatchBytesForColor;
     bool generatedPreviewNotice = false;
 
     final rankedUrls = selectBestGalleryUrls(candidateImages);
@@ -212,23 +326,27 @@ class ProductUrlImporterService {
     }
 
     if (downloaded.isNotEmpty) {
-      // Pick best nail/hand image and swatch image if multiple exist
       ({String url, Uint8List bytes})? nailCandidate;
       ({String url, Uint8List bytes})? swatchCandidate;
       ({String url, Uint8List bytes})? bottleCandidate;
 
       for (final item in downloaded) {
         final low = item.url.toLowerCase();
-        if (nailCandidate == null &&
-            (low.contains('nail') ||
-                low.contains('hand') ||
+        if (bottleCandidate == null &&
+            low.contains('bottle') &&
+            !low.contains('hand')) {
+          bottleCandidate = item;
+        } else if (nailCandidate == null &&
+            (low.contains('hand') ||
+                low.contains('nail') ||
                 low.contains('finger') ||
+                low.contains('swatcher') ||
                 low.contains('model') ||
-                low.contains('look') ||
-                low.contains('swatch_on'))) {
+                low.contains('look'))) {
           nailCandidate = item;
         } else if (swatchCandidate == null &&
             (low.contains('swatch') ||
+                low.contains('macro') ||
                 low.contains('shade') ||
                 low.contains('texture') ||
                 low.contains('color') ||
@@ -240,7 +358,7 @@ class ProductUrlImporterService {
       }
 
       bottleCandidate ??= downloaded.first;
-      primaryImageBytes = bottleCandidate.bytes;
+      bottleBytes = bottleCandidate.bytes;
       photoBottle = await photoStorage.saveBytesAsPhoto(
         bottleCandidate.bytes,
         extension: _inferImageExt(bottleCandidate.url),
@@ -254,18 +372,23 @@ class ProductUrlImporterService {
           prefix: 'url_nails',
         );
       } else if (downloaded.length >= 2) {
-        // Most nail polish shops show bottle first and manicured hand second!
-        final second = downloaded.firstWhere((e) => e != bottleCandidate);
-        photoNails = await photoStorage.saveBytesAsPhoto(
-          second.bytes,
-          extension: _inferImageExt(second.url),
-          prefix: 'url_nails',
+        final second = downloaded.firstWhere(
+          (e) => e != bottleCandidate && e != swatchCandidate,
+          orElse: () => downloaded.firstWhere((e) => e != bottleCandidate),
         );
+        if (second != swatchCandidate) {
+          photoNails = await photoStorage.saveBytesAsPhoto(
+            second.bytes,
+            extension: _inferImageExt(second.url),
+            prefix: 'url_nails',
+          );
+        }
       }
 
       if (swatchCandidate != null &&
           swatchCandidate != bottleCandidate &&
           swatchCandidate != nailCandidate) {
+        swatchBytesForColor = swatchCandidate.bytes;
         photoSwatch = await photoStorage.saveBytesAsPhoto(
           swatchCandidate.bytes,
           extension: _inferImageExt(swatchCandidate.url),
@@ -274,12 +397,14 @@ class ProductUrlImporterService {
       }
     }
 
-    // 5. Extract dominant polish color on-device and generate missing Swatch / Finger previews
+    // 6. Extract dominant polish color on-device (prefer swatch photo if present)
+    // and generate missing Swatch / Finger previews
     String? colorHex;
     ColorFamily? colorFamily;
-    if (primaryImageBytes != null) {
+    final colorSourceBytes = swatchBytesForColor ?? bottleBytes;
+    if (colorSourceBytes != null) {
       final extracted = await PreviewImageGenerator.extractDominantColor(
-        primaryImageBytes,
+        colorSourceBytes,
       );
       if (extracted != null) {
         colorHex = extracted.hex;
@@ -325,7 +450,10 @@ class ProductUrlImporterService {
       brand: brand,
       colorNumber: colorNumber,
       barcode: barcode,
-      price: price,
+      price: finalEurPrice,
+      originalPrice: originalPrice,
+      originalCurrency: originalCurrency,
+      currencyConversionNote: conversionNote,
       description: description,
       itemType: inferredType,
       finish: inferredFinish,
@@ -339,6 +467,202 @@ class ProductUrlImporterService {
     );
   }
 
+  /// Parses the JSON payload returned by the native Android WebView extractor.
+  static ({
+    String? shopifyJson,
+    String? name,
+    String? brand,
+    String? barcode,
+    String? colorNumber,
+    double? price,
+    String? currency,
+    String? description,
+    List<String> imageUrls,
+  })? parseWebViewExtractionPayload(String rawJson, {required Uri baseUri}) {
+    try {
+      final decoded = jsonDecode(rawJson);
+      if (decoded is! Map<String, dynamic>) return null;
+      if (decoded['error'] != null) return null;
+
+      final shopifyJson = decoded['shopifyJson'] as String?;
+      String? name;
+      String? brand;
+      String? barcode;
+      double? price;
+      String? currency = CurrencyConverterService.normalizeCurrencyCode(
+        decoded['currency']?.toString(),
+      );
+      String? description;
+      final images = <String>[];
+
+      void addImg(String? raw) {
+        if (raw == null) return;
+        final cleaned = _unescapeHtml(raw.trim());
+        if (cleaned.isEmpty ||
+            cleaned.startsWith('data:') ||
+            cleaned.toLowerCase().endsWith('.svg')) {
+          return;
+        }
+        final resolved = baseUri.resolve(cleaned).toString();
+        if (!images.contains(resolved)) images.add(resolved);
+      }
+
+      // 1. JSON-LD blocks collected from rendered DOM
+      final jsonLdList = decoded['jsonLd'];
+      if (jsonLdList is List) {
+        for (final entry in jsonLdList) {
+          if (entry is! String || entry.trim().isEmpty) continue;
+          try {
+            final parsedLd = jsonDecode(entry);
+            for (final prod in _flattenJsonLdProducts(parsedLd)) {
+              name ??= _cleanText(prod['name']?.toString());
+              description ??= _cleanText(prod['description']?.toString());
+              final b = prod['brand'];
+              if (brand == null) {
+                if (b is Map && b['name'] != null) {
+                  brand = _cleanText(b['name'].toString());
+                } else if (b is String) {
+                  brand = _cleanText(b);
+                }
+              }
+              for (final key in const [
+                'gtin13',
+                'gtin',
+                'gtin12',
+                'gtin14',
+                'gtin8',
+                'ean',
+              ]) {
+                final v = prod[key]?.toString().trim();
+                if (barcode == null &&
+                    v != null &&
+                    RegExp(r'^\d{8,14}$').hasMatch(v)) {
+                  barcode = v;
+                }
+              }
+              final offerInfo = _extractPriceAndCurrencyFromOffers(
+                prod['offers'],
+              );
+              price ??= offerInfo.price;
+              currency ??= offerInfo.currency;
+
+              final img = prod['image'];
+              if (img is String) {
+                addImg(img);
+              } else if (img is List) {
+                for (final item in img) {
+                  if (item is String) {
+                    addImg(item);
+                  } else if (item is Map && item['url'] != null) {
+                    addImg(item['url'].toString());
+                  }
+                }
+              } else if (img is Map && img['url'] != null) {
+                addImg(img['url'].toString());
+              }
+            }
+          } catch (_) {}
+        }
+      }
+
+      // 2. Meta tags from rendered DOM
+      final meta = decoded['meta'];
+      if (meta is Map) {
+        name ??= _cleanText(meta['og:title']?.toString());
+        name ??= _cleanText(meta['twitter:title']?.toString());
+        brand ??= _cleanText(meta['product:brand']?.toString());
+        brand ??= _cleanText(meta['og:site_name']?.toString());
+        description ??= _cleanText(meta['og:description']?.toString());
+        description ??= _cleanText(meta['description']?.toString());
+        addImg(meta['og:image:secure_url']?.toString());
+        addImg(meta['og:image']?.toString());
+        addImg(meta['twitter:image']?.toString());
+
+        currency ??= CurrencyConverterService.normalizeCurrencyCode(
+          meta['product:price:currency']?.toString() ??
+              meta['og:price:currency']?.toString(),
+        );
+        if (price == null) {
+          final pRaw =
+              meta['product:price:amount']?.toString() ??
+              meta['og:price:amount']?.toString();
+          if (pRaw != null) {
+            price = double.tryParse(pRaw.replaceAll(',', '.').trim());
+          }
+        }
+      }
+
+      // 3. Visible price text fallback (e.g. "$14.00" or "12,95 €")
+      final visiblePrice = decoded['visiblePrice']?.toString();
+      if (visiblePrice != null && visiblePrice.trim().isNotEmpty) {
+        final parsedPrice = parsePriceAndCurrencyText(visiblePrice);
+        price ??= parsedPrice.price;
+        currency ??= parsedPrice.currency;
+      }
+
+      // 4. Document title fallback
+      if (name == null) {
+        final rawTitle = _cleanText(decoded['title']?.toString());
+        if (rawTitle != null) {
+          name = rawTitle.split(RegExp(r'\s[\|\-–—]\s')).first.trim();
+        }
+      }
+
+      // 5. Rendered product gallery images
+      final domImages = decoded['images'];
+      if (domImages is List) {
+        for (final item in domImages) {
+          if (item is String) addImg(item);
+        }
+      }
+
+      return (
+        shopifyJson: shopifyJson,
+        name: name,
+        brand: brand,
+        barcode: barcode,
+        colorNumber: extractColorNumber(name ?? ''),
+        price: price,
+        currency: currency,
+        description: description,
+        imageUrls: images,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Parses visible price text such as "$14.00 USD", "US$13.50", "12,95 €", "£11.50".
+  static ({double? price, String? currency}) parsePriceAndCurrencyText(
+    String raw,
+  ) {
+    final text = raw.trim();
+    if (text.isEmpty) return (price: null, currency: null);
+
+    String? currency;
+    if (text.contains('€') || text.toUpperCase().contains('EUR')) {
+      currency = 'EUR';
+    } else if (text.toUpperCase().contains('CA\$') ||
+        text.toUpperCase().contains('CAD')) {
+      currency = 'CAD';
+    } else if (text.toUpperCase().contains('A\$') ||
+        text.toUpperCase().contains('AUD')) {
+      currency = 'AUD';
+    } else if (text.contains('\$') || text.toUpperCase().contains('USD')) {
+      currency = 'USD';
+    } else if (text.contains('£') || text.toUpperCase().contains('GBP')) {
+      currency = 'GBP';
+    } else if (text.toUpperCase().contains('CHF')) {
+      currency = 'CHF';
+    }
+
+    final numMatch = RegExp(r'(\d+[.,]\d{1,2}|\d+)').firstMatch(text);
+    final price = numMatch != null
+        ? double.tryParse(numMatch.group(1)!.replaceAll(',', '.'))
+        : null;
+    return (price: price, currency: currency);
+  }
+
   static Uri? _buildShopifyJsonUri(Uri uri) {
     final cleanPath = uri.path.replaceAll(RegExp(r'/+$'), '');
     if (!cleanPath.contains('/products/') || cleanPath.endsWith('.json')) {
@@ -347,22 +671,50 @@ class ProductUrlImporterService {
     return uri.replace(path: '$cleanPath.json', query: '');
   }
 
+  /// Normalizes an image URL to its canonical file stem (stripping query params and
+  /// Shopify size suffixes like `_1080x`, `_large`, `_medium`) so the same bottle image
+  /// from JSON-LD and og:image is never saved into two different photo slots.
+  static String normalizeImageStem(String url) {
+    final noQuery = url.split('?').first.toLowerCase();
+    final filename = noQuery.split('/').last;
+    return filename
+        .replaceAll(RegExp(r'\.(jpe?g|png|webp|gif)$'), '')
+        .replaceAll(
+          RegExp(r'_(\d+x\d*|\d*x\d+|master|grande|large|medium|small|compact|pico|icon)$'),
+          '',
+        );
+  }
+
   /// Picks the best Bottle, Hand/Nails, and Swatch candidate URLs from a full gallery
   /// so shops like Holo Taco (with 7+ images) always download all 3 distinct angles.
   static List<String> selectBestGalleryUrls(List<String> urls) {
-    if (urls.length <= 3) return urls;
+    // First deduplicate by normalized stem
+    final unique = <String>[];
+    final stems = <String>{};
+    for (final u in urls) {
+      final low = u.toLowerCase();
+      if (low.endsWith('.gif') || low.contains('.gif?')) continue;
+      if (stems.add(normalizeImageStem(u))) {
+        unique.add(u);
+      }
+    }
+    if (unique.length <= 3) return unique;
+
     String? bottleUrl;
     String? nailUrl;
     String? swatchUrl;
 
-    for (final u in urls) {
+    for (final u in unique) {
       final low = u.toLowerCase();
-      if (bottleUrl == null && low.contains('bottle') && !low.contains('hand')) {
+      if (bottleUrl == null &&
+          low.contains('bottle') &&
+          !low.contains('hand')) {
         bottleUrl = u;
       } else if (nailUrl == null &&
           (low.contains('hand') ||
               low.contains('nail') ||
               low.contains('finger') ||
+              low.contains('swatcher') ||
               low.contains('model') ||
               low.contains('look'))) {
         nailUrl = u;
@@ -378,13 +730,15 @@ class ProductUrlImporterService {
 
     final selected = <String>[];
     void addUnique(String? u) {
-      if (u != null && !selected.contains(u)) selected.add(u);
+      if (u != null && !selected.contains(u)) {
+        selected.add(u);
+      }
     }
 
-    addUnique(bottleUrl ?? urls.first);
+    addUnique(bottleUrl ?? unique.first);
     addUnique(nailUrl);
     addUnique(swatchUrl);
-    for (final u in urls) {
+    for (final u in unique) {
       if (selected.length >= 4) break;
       addUnique(u);
     }
@@ -465,6 +819,11 @@ class ProductUrlImporterService {
   }
 
   static String normalizeUrl(String raw) {
+    // Also gracefully extract the first https:// URL if user pasted share text
+    final urlInText = RegExp(r'https?://\S+').firstMatch(raw.trim());
+    if (urlInText != null) {
+      return urlInText.group(0)!.replaceAll(RegExp(r'[)\],.;]+$'), '');
+    }
     final trimmed = raw.trim();
     if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
       return trimmed;
@@ -472,7 +831,7 @@ class ProductUrlImporterService {
     return 'https://$trimmed';
   }
 
-  /// Parses brand, name, color number and EAN barcode hints directly from a shop URL slug.
+  /// Parses brand, name, color number and EAN barcode hints directly from a shop URL host & slug.
   static ({
     String? name,
     String? brand,
@@ -480,12 +839,38 @@ class ProductUrlImporterService {
     String? barcode,
   }) parseHintsFromUrl(Uri uri) {
     final path = Uri.decodeComponent(uri.path);
+    final host = uri.host.toLowerCase();
 
-    // Detect 13-digit (or 8-digit) EAN often embedded in German shop URLs like dm.de/...-p3600531591953.html
+    // Detect 13-digit EAN often embedded in German shop URLs like dm.de/...-p3600531591953.html
     String? barcode;
     final ean13 = RegExp(r'(?:^|[^0-9])(\d{13})(?:[^0-9]|$)').firstMatch(path);
     if (ean13 != null) {
       barcode = ean13.group(1);
+    }
+
+    // Detect brand from domain first (crucial for brand stores like holotaco.com, ilnp.com, mooncat.com!)
+    const hostBrands = {
+      'holotaco.com': 'Holo Taco',
+      'ilnp.com': 'ILNP',
+      'mooncat.com': 'Mooncat',
+      'cirquecolors.com': 'Cirque Colors',
+      'kbshimmer.com': 'KBShimmer',
+      'essie.': 'essie',
+      'opi.com': 'OPI',
+      'sallyhansen.com': 'Sally Hansen',
+      'catrice.': 'Catrice',
+      'essence.': 'essence',
+      'neonail.': 'NEONAIL',
+      'alessandro': 'alessandro',
+      'starrily.com': 'Starrily',
+    };
+
+    String? detectedBrand;
+    for (final entry in hostBrands.entries) {
+      if (host.contains(entry.key)) {
+        detectedBrand = entry.value;
+        break;
+      }
     }
 
     // Grab the most descriptive slug segment
@@ -499,11 +884,17 @@ class ProductUrlImporterService {
               s != 'en' &&
               s != 'p' &&
               s != 'product' &&
-              s != 'products',
+              s != 'products' &&
+              s != 'collections',
         )
         .toList();
     if (segments.isEmpty) {
-      return (name: null, brand: null, colorNumber: null, barcode: barcode);
+      return (
+        name: null,
+        brand: detectedBrand,
+        colorNumber: null,
+        barcode: barcode,
+      );
     }
 
     var slug = segments.last
@@ -513,41 +904,45 @@ class ProductUrlImporterService {
         .trim();
 
     if (slug.isEmpty) {
-      return (name: null, brand: null, colorNumber: null, barcode: barcode);
+      return (
+        name: null,
+        brand: detectedBrand,
+        colorNumber: null,
+        barcode: barcode,
+      );
     }
 
-    const knownBrands = [
-      'essie',
-      'opi',
-      'catrice',
-      'essence',
-      'sally hansen',
-      'manhattan',
-      'trend it up',
-      'artdeco',
-      'holo taco',
-      'ilnp',
-      'mooncat',
-      'cirque colors',
-      'kbshimmer',
-      'orly',
-      'china glaze',
-      'alessandro',
-      'neonail',
-      'anika',
-      'dior',
-      'chanel',
-      'maybelline',
-      'rival me',
-      'rival loves me',
-    ];
-
-    String? detectedBrand;
-    final lowSlug = slug.toLowerCase();
-    for (final b in knownBrands) {
-      if (lowSlug.contains(b)) {
-        detectedBrand = _titleCase(b);
-        break;
+    if (detectedBrand == null) {
+      const knownBrands = [
+        'essie',
+        'opi',
+        'catrice',
+        'essence',
+        'sally hansen',
+        'manhattan',
+        'trend it up',
+        'artdeco',
+        'holo taco',
+        'ilnp',
+        'mooncat',
+        'cirque colors',
+        'kbshimmer',
+        'orly',
+        'china glaze',
+        'alessandro',
+        'neonail',
+        'dior',
+        'chanel',
+        'maybelline',
+        'rival me',
+        'rival loves me',
+      ];
+      final lowSlug = slug.toLowerCase();
+      for (final b in knownBrands) {
+        if (lowSlug.contains(b)) {
+          detectedBrand = _titleCase(b);
+          break;
+        }
       }
     }
 
@@ -561,13 +956,14 @@ class ProductUrlImporterService {
     );
   }
 
-  /// Parses JSON-LD (`@type: Product`), OpenGraph, meta tags, and product gallery image URLs.
+  /// Parses JSON-LD (`@type: Product`), OpenGraph, meta tags, price/currency, and gallery image URLs.
   static ({
     String? name,
     String? brand,
     String? barcode,
     String? colorNumber,
     double? price,
+    String? currency,
     String? description,
     List<String> imageUrls,
   }) parseHtmlMetadata(String html, {required Uri baseUri}) {
@@ -576,6 +972,7 @@ class ProductUrlImporterService {
     String? barcode;
     String? colorNumber;
     double? price;
+    String? currency;
     String? description;
     final images = <String>[];
 
@@ -648,10 +1045,9 @@ class ProductUrlImporterService {
             addImage(img['url'].toString());
           }
 
-          if (price == null) {
-            final offers = prod['offers'];
-            price = _extractPriceFromOffers(offers);
-          }
+          final offerInfo = _extractPriceAndCurrencyFromOffers(prod['offers']);
+          price ??= offerInfo.price;
+          currency ??= offerInfo.currency;
         }
       } catch (_) {}
     }
@@ -680,10 +1076,12 @@ class ProductUrlImporterService {
     addImage(metaContent('og:image'));
     addImage(metaContent('twitter:image'));
 
+    currency ??= CurrencyConverterService.normalizeCurrencyCode(
+      metaContent('product:price:currency') ?? metaContent('og:price:currency'),
+    );
     if (price == null) {
       final pRaw =
-          metaContent('product:price:amount') ??
-          metaContent('og:price:amount');
+          metaContent('product:price:amount') ?? metaContent('og:price:amount');
       if (pRaw != null) {
         price = double.tryParse(pRaw.replaceAll(',', '.'));
       }
@@ -697,7 +1095,6 @@ class ProductUrlImporterService {
       ).firstMatch(html);
       final rawTitle = _cleanText(titleMatch?.group(1));
       if (rawTitle != null) {
-        // Strip common shop suffixes like " | dm.de", " - Douglas"
         name = rawTitle.split(RegExp(r'\s[\|\-–—]\s')).first.trim();
       }
     }
@@ -738,6 +1135,7 @@ class ProductUrlImporterService {
       barcode: barcode,
       colorNumber: colorNumber,
       price: price,
+      currency: currency,
       description: description,
       imageUrls: images,
     );
@@ -765,20 +1163,33 @@ class ProductUrlImporterService {
     return result;
   }
 
-  static double? _extractPriceFromOffers(dynamic offers) {
+  static ({double? price, String? currency}) _extractPriceAndCurrencyFromOffers(
+    dynamic offers,
+  ) {
     if (offers is Map) {
-      final raw = offers['price'] ?? offers['lowPrice'];
-      if (raw is num) return raw.toDouble();
-      if (raw is String) {
-        return double.tryParse(raw.replaceAll(',', '.').trim());
+      final rawPrice = offers['price'] ?? offers['lowPrice'];
+      double? p;
+      if (rawPrice is num) {
+        p = rawPrice.toDouble();
+      } else if (rawPrice is String) {
+        p = double.tryParse(rawPrice.replaceAll(',', '.').trim());
       }
+      final cur = CurrencyConverterService.normalizeCurrencyCode(
+        offers['priceCurrency']?.toString(),
+      );
+      return (price: p, currency: cur);
     } else if (offers is List) {
+      double? p;
+      String? cur;
       for (final item in offers) {
-        final p = _extractPriceFromOffers(item);
-        if (p != null) return p;
+        final info = _extractPriceAndCurrencyFromOffers(item);
+        p ??= info.price;
+        cur ??= info.currency;
+        if (p != null && cur != null) break;
       }
+      return (price: p, currency: cur);
     }
-    return null;
+    return (price: null, currency: null);
   }
 
   static ProductType inferProductType(String text) {
@@ -816,13 +1227,21 @@ class ProductUrlImporterService {
         low.contains('top coat') ||
         low.contains('topcoat') ||
         low.contains('gel setter') ||
+        low.contains('glossy taco') ||
+        low.contains('matte taco') ||
         low.contains('schnelltrockner')) {
       return ProductType.topCoat;
     }
-    if (low.contains('topper') || low.contains('effektlack')) {
+    if (low.contains('topper') ||
+        low.contains('unicorn skin') ||
+        low.contains('flakie holo taco') ||
+        low.contains('scattered holo taco') ||
+        low.contains('linear holo taco') ||
+        low.contains('effektlack')) {
       return ProductType.topper;
     }
     if (low.contains('nagelöl') ||
+        low.contains('nail oil') ||
         low.contains('cuticle oil') ||
         low.contains('nagelhärter') ||
         low.contains('hardener') ||
@@ -842,50 +1261,64 @@ class ProductUrlImporterService {
     if (itemType == ProductType.care) return PolishFinish.care;
 
     final low = text.toLowerCase();
-    if (low.contains('holo')) return PolishFinish.holo;
-    if (low.contains('magnetic') || low.contains('cat eye')) {
+    // Avoid mistaking the brand name "Holo Taco" itself for a holo finish when finish:creme is present!
+    final withoutBrand = low.replaceAll('holo taco', ' ');
+    if (withoutBrand.contains('finish:creme') ||
+        withoutBrand.contains('collection:creme')) {
+      return PolishFinish.creme;
+    }
+    if (withoutBrand.contains('holo')) return PolishFinish.holo;
+    if (withoutBrand.contains('magnetic') || withoutBrand.contains('cat eye')) {
       return PolishFinish.magnetic;
     }
-    if (low.contains('chrome') ||
-        low.contains('chrom') ||
-        low.contains('spiegel') ||
-        low.contains('multichrome')) {
+    if (withoutBrand.contains('chrome') ||
+        withoutBrand.contains('chrom') ||
+        withoutBrand.contains('spiegel') ||
+        withoutBrand.contains('multichrome')) {
       return PolishFinish.chrome;
     }
-    if (low.contains('glitter') ||
-        low.contains('glitzer') ||
-        low.contains('flakie') ||
-        low.contains('sparkle')) {
+    if (withoutBrand.contains('glitter') ||
+        withoutBrand.contains('glitzer') ||
+        withoutBrand.contains('flakie') ||
+        withoutBrand.contains('sparkle')) {
       return PolishFinish.glitter;
     }
-    if (low.contains('metallic') || low.contains('foil')) {
+    if (withoutBrand.contains('metallic') ||
+        withoutBrand.contains('frosted metal') ||
+        withoutBrand.contains('foil')) {
       return PolishFinish.metallic;
     }
-    if (low.contains('matt') || low.contains('matte') || low.contains('velvet')) {
+    if (withoutBrand.contains('matt') ||
+        withoutBrand.contains('matte') ||
+        withoutBrand.contains('velvet')) {
       return PolishFinish.matte;
     }
-    if (low.contains('shimmer') ||
-        low.contains('schimmer') ||
-        low.contains('pearl') ||
-        low.contains('glaze')) {
+    if (withoutBrand.contains('shimmer') ||
+        withoutBrand.contains('schimmer') ||
+        withoutBrand.contains('pearl') ||
+        withoutBrand.contains('glaze')) {
       return PolishFinish.shimmer;
     }
-    if (low.contains('jelly') || low.contains('sheer')) {
+    if (withoutBrand.contains('jelly') || withoutBrand.contains('sheer')) {
       return PolishFinish.jelly;
     }
     return PolishFinish.creme;
   }
 
   static String? extractColorNumber(String text) {
+    // Require at least one digit so English words like "Teal No Lies" are never mistaken for a shade number
     final m = RegExp(
-      r'(?:nr\.?|no\.?|#)\s*([a-z0-9]{1,6})|\b(\d{2,4})\b',
+      r'\b(?:nr\.?|no\.?|#)\s*([a-z]{0,3}\d[a-z0-9]{0,4})\b|\b(\d{2,4})\b',
       caseSensitive: false,
     ).firstMatch(text);
     if (m == null) return null;
     final found = m.group(1) ?? m.group(2);
     if (found == null) return null;
-    // Avoid mistaking years or ml volumes like 2026
-    if (found == '2024' || found == '2025' || found == '2026' || found == '100') {
+    if (found == '2024' ||
+        found == '2025' ||
+        found == '2026' ||
+        found == '2027' ||
+        found == '100') {
       return null;
     }
     return found.toUpperCase();
@@ -907,7 +1340,6 @@ class ProductUrlImporterService {
           !url.toLowerCase().endsWith('.webp')) {
         return null;
       }
-      // Reject tiny tracking pixels (< 2 KB) or huge images (> 8 MB)
       if (resp.bodyBytes.length < 2048 ||
           resp.bodyBytes.length > 8 * 1024 * 1024) {
         return null;

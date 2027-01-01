@@ -431,7 +431,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                       title: Text('Open Source · MIT-Lizenz'),
                       subtitle: Text(
-                        'Version 1.1.0 · github.com/Ole725/nail-polish-vault',
+                        'Version 1.1.1 · github.com/Ole725/nail-polish-vault',
                         style: TextStyle(fontSize: 12),
                       ),
                     ),

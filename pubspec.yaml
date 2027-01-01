@@ -1,7 +1,7 @@
 name: nail_polish_vault
 description: "100% lokale, kostenlose Offline-Android-App zur Verwaltung einer Nagellack-Sammlung inkl. 3x5-Tray-Raster, Barcode-Scanner & ZIP-Backup."
 publish_to: 'none'
-version: 1.1.0+3
+version: 1.1.1+4
 
 environment:
   sdk: ^3.14.4

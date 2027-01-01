@@ -6,6 +6,7 @@ import 'package:nail_polish_vault/models/nail_combo.dart';
 import 'package:nail_polish_vault/models/nail_polish.dart';
 import 'package:nail_polish_vault/models/polish_tray.dart';
 import 'package:nail_polish_vault/models/saved_link.dart';
+import 'package:nail_polish_vault/services/currency_converter_service.dart';
 import 'package:nail_polish_vault/services/product_url_importer_service.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -347,7 +348,7 @@ void main() {
       ProductType.pearlsAndGems,
     );
     expect(
-      ProductUrlImporterService.inferFinish('Holo Taco Linear Glitter'),
+      ProductUrlImporterService.inferFinish('Holo Taco Linear Holo Glitter'),
       PolishFinish.holo,
     );
 
@@ -383,5 +384,84 @@ void main() {
     expect(picked[0], contains('Bottle'));
     expect(picked[1], contains('hand'));
     expect(picked[2], contains('swatch'));
+
+    // Host-based brand detection for Holo Taco URLs
+    final htUri = Uri.parse('https://www.holotaco.com/products/one-coat-black');
+    final htHints = ProductUrlImporterService.parseHintsFromUrl(htUri);
+    expect(htHints.brand, 'Holo Taco');
+    expect(htHints.name, 'One Coat Black');
+
+    // WebView extraction payload + USD currency parsing
+    const webPayload = r'''
+      {
+        "url": "https://www.holotaco.com/products/one-coat-black",
+        "title": "One-Coat Black | Holo Taco",
+        "currency": "USD",
+        "visiblePrice": "$13.50",
+        "jsonLd": [],
+        "meta": {"og:site_name": "Holo Taco"},
+        "images": ["https://cdn.shopify.com/HT-Bottle-One-CoatBlack.jpg"],
+        "shopifyJson": "{\"product\":{\"title\":\"One-Coat Black\",\"vendor\":\"Holo Taco\",\"product_type\":\"Nail Polish\",\"tags\":\"finish:creme\",\"variants\":[{\"price\":\"13.50\"}],\"images\":[{\"src\":\"https://cdn.shopify.com/HT-Bottle-One-CoatBlack.jpg\"}]}}"
+      }
+    ''';
+    final webParsed = ProductUrlImporterService.parseWebViewExtractionPayload(
+      webPayload,
+      baseUri: htUri,
+    );
+    expect(webParsed, isNotNull);
+    expect(webParsed!.currency, 'USD');
+    expect(webParsed.price, 13.50);
+    expect(webParsed.shopifyJson, isNotNull);
+
+    // Holo Taco creme finish should NOT be misclassified as holo because of brand name
+    expect(
+      ProductUrlImporterService.inferFinish('Holo Taco One-Coat Black finish:creme'),
+      PolishFinish.creme,
+    );
+    expect(
+      ProductUrlImporterService.inferFinish('Holo Taco Fifty Shades of Greige Linear Holo'),
+      PolishFinish.holo,
+    );
+
+    // Ensure "Teal No Lies" is not misread as color number "LIES"
+    expect(
+      ProductUrlImporterService.extractColorNumber('Teal No Lies (Birthday Gift)'),
+      isNull,
+    );
+    expect(
+      ProductUrlImporterService.extractColorNumber('essie No. 50 Bordeaux'),
+      '50',
+    );
+    // Ensure Shopify _1080x and base bottle URLs deduplicate cleanly
+    final deduped = ProductUrlImporterService.selectBestGalleryUrls([
+      'https://www.holotaco.com/cdn/shop/files/HT-Bottle-TealNoLies-Black_65d952a1_1080x.jpg?v=1',
+      'https://www.holotaco.com/cdn/shop/files/HT-Bottle-TealNoLies-Black_65d952a1.jpg?v=1',
+      'https://cdn.shopify.com/s/files/1/files/HT-RoyaltyCustom-PDPs-TealNoLies-hand2.jpg?v=1',
+    ]);
+    expect(deduped.length, 2);
+  });
+
+  test('CurrencyConverterService normalizes currencies and infers Holo Taco USD', () {
+    expect(CurrencyConverterService.normalizeCurrencyCode('\$'), 'USD');
+    expect(CurrencyConverterService.normalizeCurrencyCode('€'), 'EUR');
+    expect(CurrencyConverterService.normalizeCurrencyCode('£'), 'GBP');
+    expect(
+      CurrencyConverterService.inferCurrencyFromHost('www.holotaco.com'),
+      'USD',
+    );
+    expect(
+      CurrencyConverterService.inferCurrencyFromHost('www.dm.de'),
+      'EUR',
+    );
+
+    const sample = CurrencyConversionResult(
+      originalAmount: 13.50,
+      originalCurrency: 'USD',
+      eurAmount: 12.75,
+      rate: 0.9447,
+      isLiveRate: true,
+    );
+    expect(sample.wasConverted, isTrue);
+    expect(sample.shortGermanSummary, '13,50 \$ → 12,75 €');
   });
 }
